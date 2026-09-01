@@ -319,7 +319,7 @@ function matchBanned(ship) {
 }
 
 const flagsLoaded = () => flagIndex.size > 0;
-const bannedLoaded = () => banned.byImo.size > 0;
+const bannedLoaded = () => banned.byImo.size + banned.byName.size > 0;
 const anyLoaded = () => flagsLoaded() || bannedLoaded();
 
 /** Dataset status for the settings UI. */

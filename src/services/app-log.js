@@ -109,18 +109,48 @@ const error = (tag, msg, data) => record('error', tag, msg, data);
 // language. Pass the result as the `msg` to info/warn/error.
 const t = (id, params) => render(id, params);
 
+// Read up to `maxLines` non-empty lines from the tail of a file, growing the
+// read window from the end until enough lines are found (or the whole file
+// has been read). Avoids loading the full file (up to MAX_BYTES) just to keep
+// its last few thousand lines.
+function readTailLines(filePath, maxLines) {
+  let fd;
+  try {
+    const size = fs.statSync(filePath).size;
+    if (size === 0) return [];
+    fd = fs.openSync(filePath, 'r');
+    let chunkSize = Math.min(size, 64 * 1024);
+    let lines = [];
+    for (;;) {
+      const start = Math.max(0, size - chunkSize);
+      const len = size - start;
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, start);
+      lines = buf.toString('utf8').split('\n').filter(Boolean);
+      if (start === 0 || lines.length > maxLines) break;
+      chunkSize = Math.min(size, chunkSize * 4);
+    }
+    return lines.slice(-maxLines);
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
 // Read the most recent `limit` entries (oldest → newest), spanning the rotated
 // file when the current one is short. Malformed lines are skipped.
 function tail(limit = TAIL_DEFAULT) {
   const n = Math.min(Math.max(1, limit | 0), TAIL_MAX);
   let lines = [];
   for (const f of [ROTATED_FILE, LOG_FILE]) {
-    try {
-      const txt = fs.readFileSync(f, 'utf8');
-      lines = lines.concat(txt.split('\n').filter(Boolean));
-    } catch {
-      /* file may not exist */
-    }
+    lines = lines.concat(readTailLines(f, n));
   }
   const slice = lines.slice(-n);
   const entries = [];

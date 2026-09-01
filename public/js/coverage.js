@@ -8,6 +8,7 @@ import { S } from './store.js';
 import { addBaseLayers } from './tiles.js';
 import { t } from './i18n.js';
 import { createMapToggleControl, setToggleBtnState } from './maps.js';
+import { api } from './api.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,13 +23,6 @@ function msg(text, kind) {
   if (!el) return;
   el.className = 'coverage-msg' + (kind ? ' ' + kind : '');
   el.textContent = text || '';
-}
-
-async function api(method, url) {
-  const r = await fetch(url, { method });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Operazione non riuscita');
-  return data;
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────
@@ -129,7 +123,7 @@ async function loadCells() {
            `&minLon=${b.getWest().toFixed(4)}&maxLon=${b.getEast().toFixed(4)}`;
   }
   try {
-    const d = await api('GET', url);
+    const d = await api(url);
     renderCells(d.gridDeg, d.cells || []);
   } catch (e) { msg(e.message, 'err'); }
 }
@@ -203,15 +197,15 @@ export async function initCoverage() {
 
   $('btn-cov-toggle')?.addEventListener('click', async () => {
     try {
-      if (collecting) { await api('POST', '/api/heatmap/stop'); msg(t('coverage.stopped'), 'ok'); }
-      else { await api('POST', '/api/heatmap/start'); msg(t('coverage.started'), 'ok'); }
+      if (collecting) { await api('/api/heatmap/stop', 'POST'); msg(t('coverage.stopped'), 'ok'); }
+      else { await api('/api/heatmap/start', 'POST'); msg(t('coverage.started'), 'ok'); }
     } catch (e) { msg(e.message, 'err'); }
   });
   $('btn-cov-refresh')?.addEventListener('click', loadCells);
   $('btn-cov-reset')?.addEventListener('click', async () => {
     if (!confirm(t('coverage.confirmReset'))) return;
     try {
-      const d = await api('POST', '/api/heatmap/reset');
+      const d = await api('/api/heatmap/reset', 'POST');
       msg(t('coverage.resetDone', { n: fmtNum(d.removed) }), 'ok');
       renderCells(GRID, []);
     } catch (e) { msg(e.message, 'err'); }

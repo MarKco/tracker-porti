@@ -16,7 +16,7 @@
  *
  * Bump CACHE to invalidate everything on the next visit.
  */
-const CACHE = 'tp-shell-v32';
+const CACHE = 'tp-shell-v33';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -94,7 +94,11 @@ self.addEventListener('fetch', (event) => {
           if (res && res.ok && res.type === 'basic') cache.put(req, res.clone());
           return res;
         } catch {
-          return (await cache.match(req)) || (await cache.match('/offline.html')) || Response.error();
+          // No offline.html fallback here (unlike the navigation branch above):
+          // this response feeds a JS `import`, and offline.html is an HTML
+          // document — a browser fed HTML where it expects a module fails with
+          // a confusing MIME-type error instead of a clean network error.
+          return (await cache.match(req)) || Response.error();
         }
       })()
     );

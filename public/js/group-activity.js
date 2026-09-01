@@ -37,10 +37,10 @@ function settingsDetails(detail) {
 }
 
 // The "Azione" sentence for one mirrored member action — shared by the log
-// table below (buildActionText(row)) AND the "group activity" notifications
-// overlay (public/js/group-notif-format.js), which has the same 13 actions but
-// a different row shape (notification columns instead of a group_activity_log
-// row), hence the explicit params instead of reading a `row` object directly.
+// table below (buildActionText(row)) AND groupNotifMessage() in
+// public/js/notifications.js, which has the same 13 actions but a different
+// row shape (notification columns instead of a group_activity_log row),
+// hence the explicit params instead of reading a `row` object directly.
 export function actionText(action, detail, targetId, actorId, membersById) {
   const d = detail || {};
   switch (action) {

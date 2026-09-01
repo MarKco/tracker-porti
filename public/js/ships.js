@@ -10,11 +10,13 @@ import { loadGroupState, getGroupState, displayName } from './group.js';
 import {
   escHtml,
   formatTime,
+  formatLatLon,
   formatAgo,
   formatDuration,
   shortType,
   navStatus,
   directionBadge,
+  directionLabel,
   shipTypeLabel,
   shipTypeBadge,
   riskBadge,
@@ -313,10 +315,22 @@ export function sortShips(ships, col, dir) {
       vb = b.last_seen_at && b.first_seen_at ? new Date(b.last_seen_at) - new Date(b.first_seen_at) : -1;
       return dir === 'asc' ? va - vb : vb - va;
     }
-    if (col === 'last_sog' || col === 'mmsi' || col === 'ship_type') {
+    if (col === 'last_sog' || col === 'mmsi') {
       va = a[col] ?? -1;
       vb = b[col] ?? -1;
       return dir === 'asc' ? va - vb : vb - va;
+    }
+    if (col === 'ship_type') {
+      va = shipTypeLabel(a.ship_type);
+      vb = shipTypeLabel(b.ship_type);
+      const cmp = va.localeCompare(vb);
+      return dir === 'asc' ? cmp : -cmp;
+    }
+    if (col === 'direction') {
+      va = directionLabel(a.direction);
+      vb = directionLabel(b.direction);
+      const cmp = va.localeCompare(vb);
+      return dir === 'asc' ? cmp : -cmp;
     }
     va = (a[col] ?? '').toString();
     vb = (b[col] ?? '').toString();
@@ -398,20 +412,26 @@ function downloadCsv(filename, headers, rows) {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function exportShipsCsv(ships, prefix) {
   const headers = [
-    'MMSI', 'Nome', 'Tipo (codice)', 'Destinazione', 'SOG (kn)', 'COG',
-    'In porto', 'Score rischio', 'Fascia', 'Segnalata', 'Militare',
-    'Primo contatto', 'Ultimo contatto', 'Call sign', 'IMO', 'Lat', 'Lon',
+    t('export.csv.mmsi'), t('export.csv.name'), t('export.csv.type'), t('export.csv.dest'),
+    t('export.csv.sog'), t('export.csv.cog'), t('export.csv.inPort'), t('export.csv.risk'),
+    t('export.csv.band'), t('export.csv.flagged'), t('export.csv.military'),
+    t('export.csv.firstSeen'), t('export.csv.lastSeen'), t('export.csv.callSign'),
+    t('export.csv.imo'), t('export.csv.lat'), t('export.csv.lon'),
   ];
+  const yes = t('export.csv.yes');
+  const no = t('export.csv.no');
   const rows = ships.map((s) => [
     s.mmsi, s.ship_name, s.ship_type, s.destination, s.last_sog, s.last_cog,
-    s.in_port ? 'sì' : 'no', s.risk?.score, s.risk?.band, s.flagged ? 'sì' : 'no',
-    s.is_military ? 'sì' : 'no', s.first_seen_at, s.last_seen_at, s.call_sign,
+    s.in_port ? yes : no, s.risk?.score, s.risk?.band, s.flagged ? yes : no,
+    s.is_military ? yes : no, s.first_seen_at, s.last_seen_at, s.call_sign,
     s.imo_number, s.last_latitude, s.last_longitude,
   ]);
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -421,16 +441,22 @@ export function exportShipsCsv(ships, prefix) {
 function applyActiveSortHeader() {
   const thead = el.activeBody.closest('table').tHead;
   for (const th of thead.querySelectorAll('th[data-col]')) {
-    th.classList.toggle('sort-asc', th.dataset.col === activeSort.col && activeSort.dir === 'asc');
-    th.classList.toggle('sort-desc', th.dataset.col === activeSort.col && activeSort.dir === 'desc');
+    const asc = th.dataset.col === activeSort.col && activeSort.dir === 'asc';
+    const desc = th.dataset.col === activeSort.col && activeSort.dir === 'desc';
+    th.classList.toggle('sort-asc', asc);
+    th.classList.toggle('sort-desc', desc);
+    th.setAttribute('aria-sort', asc ? 'ascending' : desc ? 'descending' : 'none');
   }
 }
 
 function applyPastSortHeader() {
   const thead = el.pastBody.closest('table').tHead;
   for (const th of thead.querySelectorAll('th[data-col]')) {
-    th.classList.toggle('sort-asc', th.dataset.col === pastSort.col && pastSort.dir === 'asc');
-    th.classList.toggle('sort-desc', th.dataset.col === pastSort.col && pastSort.dir === 'desc');
+    const asc = th.dataset.col === pastSort.col && pastSort.dir === 'asc';
+    const desc = th.dataset.col === pastSort.col && pastSort.dir === 'desc';
+    th.classList.toggle('sort-asc', asc);
+    th.classList.toggle('sort-desc', desc);
+    th.setAttribute('aria-sort', asc ? 'ascending' : desc ? 'descending' : 'none');
   }
 }
 
@@ -606,7 +632,7 @@ function renderActiveTable(ships) {
   el.activeBody.innerHTML = sorted
     .map(
       (s) => `
-    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}">
+    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}" tabindex="0" role="button">
       <td class="col-flags">${flagSeenButtonsHtml(s)}</td>
       <td>${formatTime(s.last_seen_at)}</td>
       <td class="ship-name">${escHtml(s.ship_name) || '—'}${s.in_port ? ` <span class="port-badge">${t('port.badge')}</span>` : ''}${scrapeSourceBadge(s)}</td>
@@ -660,6 +686,21 @@ function renderActiveTable(ships) {
   }
 }
 
+// Every sortable header in the app (active/past/followed/GFW tables) shares
+// the same static-HTML click-bind pattern above — make them keyboard
+// reachable in one pass instead of repeating tabindex/keydown per table.
+{
+  for (const th of document.querySelectorAll('th[data-col]')) {
+    th.tabIndex = 0;
+    th.setAttribute('role', 'button');
+    th.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      th.click();
+    });
+  }
+}
+
 // ── Filter / export toolbar wiring ─────────────────────────────────────────────
 {
   const a = {
@@ -688,8 +729,9 @@ function renderActiveTable(ships) {
     if (!fmt) return;
     e.target.value = '';
     const sorted = sortShips(filterShips(activeShipsData, S.activeFilter, { inPort: true }), activeSort.col, activeSort.dir);
-    if (fmt === 'csv') exportShipsCsv(sorted, 'navi-presenti');
-    else if (!exportShips(sorted, fmt, 'navi-presenti')) showAlert(t('export.empty'));
+    const prefix = t('export.filename.present');
+    if (fmt === 'csv') exportShipsCsv(sorted, prefix);
+    else if (!exportShips(sorted, fmt, prefix)) showAlert(t('export.empty'));
   });
   const berthsExpSel = document.getElementById('berths-export-sel');
   if (berthsExpSel) berthsExpSel.addEventListener('change', (e) => {
@@ -721,8 +763,9 @@ function renderActiveTable(ships) {
     if (!fmt) return;
     e.target.value = '';
     const sorted = sortShips(filterShips(pastShipsData, S.pastFilter), pastSort.col, pastSort.dir);
-    if (fmt === 'csv') exportShipsCsv(sorted, 'navi-passate');
-    else if (!exportShips(sorted, fmt, 'navi-passate')) showAlert(t('export.empty'));
+    const prefix = t('export.filename.past');
+    if (fmt === 'csv') exportShipsCsv(sorted, prefix);
+    else if (!exportShips(sorted, fmt, prefix)) showAlert(t('export.empty'));
   });
 }
 
@@ -798,7 +841,7 @@ function renderPastTable(ships) {
   el.pastBody.innerHTML = sorted
     .map(
       (s) => `
-    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}" data-name="${escHtml(s.ship_name || '')}">
+    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}" data-name="${escHtml(s.ship_name || '')}" tabindex="0" role="button">
       <td class="col-flags">${flagSeenButtonsHtml(s)}</td>
       <td class="ship-name">${escHtml(s.ship_name) || '—'}</td>
       <td class="mono">${s.mmsi}</td>
@@ -817,14 +860,24 @@ function renderPastTable(ships) {
 }
 
 export function bindShipRows(tbody, fromView, ships) {
+  const isRowControl = (e) =>
+    e.target.closest('.flag-btn') || e.target.closest('.seen-btn') || e.target.closest('.follow-btn') || e.target.closest('.charge-btn') || e.target.closest('.charge-tag-remove') || e.target.closest('.risk-badge');
+  const openRow = (tr) => {
+    S.detailFrom = fromView;
+    const mmsi = Number(tr.dataset.mmsi);
+    const ship = ships?.find((s) => s.mmsi === mmsi) || null;
+    showView('detail', mmsi, ship);
+  };
   tbody.querySelectorAll('.ship-row').forEach((tr) => {
     tr.addEventListener('click', (e) => {
-      if (e.target.closest('.flag-btn') || e.target.closest('.seen-btn') || e.target.closest('.follow-btn') || e.target.closest('.charge-btn') || e.target.closest('.charge-tag-remove'))
-        return;
-      S.detailFrom = fromView;
-      const mmsi = Number(tr.dataset.mmsi);
-      const ship = ships?.find((s) => s.mmsi === mmsi) || null;
-      showView('detail', mmsi, ship);
+      if (isRowControl(e)) return;
+      openRow(tr);
+    });
+    tr.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (isRowControl(e)) return;
+      e.preventDefault();
+      openRow(tr);
     });
   });
 }
@@ -1033,7 +1086,7 @@ export function renderDetailInfoBar(ship, latestArrival) {
   }
   const posVal =
     ship.last_latitude != null && ship.last_longitude != null
-      ? `${ship.last_latitude.toFixed(5)}°N, ${ship.last_longitude.toFixed(5)}°E`
+      ? formatLatLon(ship.last_latitude, ship.last_longitude)
       : '—';
   const dimLen = ship.dim_bow != null && ship.dim_stern != null ? ship.dim_bow + ship.dim_stern + ' m' : '—';
   const dimBeam =
@@ -1195,11 +1248,11 @@ async function openDestPopover(btn) {
   document.body.appendChild(pop);
 
   const r = btn.getBoundingClientRect();
-  let left = window.scrollX + r.left;
-  const top = window.scrollY + r.bottom + 6;
+  let left = r.left;
+  const top = r.bottom + 6;
   const pw = pop.offsetWidth;
-  if (left + pw > window.scrollX + window.innerWidth - 8) left = window.scrollX + window.innerWidth - pw - 8;
-  if (left < window.scrollX + 8) left = window.scrollX + 8;
+  if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+  if (left < 8) left = 8;
   pop.style.top = `${top}px`;
   pop.style.left = `${left}px`;
   _destPopover = pop;
@@ -1910,7 +1963,7 @@ const EQ_VALUE_GLOSSARY = [
 
 function eqInfoIcon(term, def) {
   if (!def) return '';
-  return ` <span class="eq-info" data-term="${escHtml(term)}" data-tip="${escHtml(def)}" aria-label="${escHtml(term)}: ${escHtml(def)}" role="img">ⓘ</span>`;
+  return ` <span class="eq-info" data-term="${escHtml(term)}" data-tip="${escHtml(def)}" aria-label="${escHtml(term)}: ${escHtml(def)}" role="img" tabindex="0">ⓘ</span>`;
 }
 function eqLabelInfo(label) {
   const key = EQ_LABEL_GLOSSARY[label];
@@ -2319,10 +2372,6 @@ function renderScrapedData(container, data) {
     container.innerHTML = `<p class="vf-empty">${t('scrape.noData')}</p>`;
     return;
   }
-  const photo = data._photo;
-  const photoHtml = photo
-    ? `<img src="${escHtml(photo)}" class="vf-photo" alt="${t('scrape.photo')}" loading="lazy" onerror="this.style.display='none'">`
-    : '';
   const entries = Object.entries(data).filter(([k]) => !k.startsWith('_'));
   const rows = entries
     .map(
@@ -2333,7 +2382,7 @@ function renderScrapedData(container, data) {
     </tr>`
     )
     .join('');
-  container.innerHTML = `${photoHtml}<table class="vf-table">${rows}</table>`;
+  container.innerHTML = `<table class="vf-table">${rows}</table>`;
 }
 
 // ── Printable ship report (PDF via browser print) ──────────────────────────────

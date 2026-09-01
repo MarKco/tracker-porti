@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const crypto = require('crypto');
 const appLog = require('./app-log');
 const { state } = require('../config');
 
@@ -326,30 +327,41 @@ async function loadFromDisk() {
 }
 
 /** Download the named source (default: all), persist to disk, rebuild index.
- *  Returns { ok, vesselCount } per source. */
-async function refresh(only) {
-  const keys = only ? [only] : activeKeys();
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  for (const key of keys) {
-    const src = SOURCES[key];
-    if (!src) continue;
-    const tmp = `${src.file}.download`;
-    try {
-      console.log(`[SANCTIONS:${key}] Refreshing from ${src.url}`);
-      await downloadToFile(src.url, tmp);
-      // Sanity check before replacing the cache with garbage.
-      const entries = await src.parse(tmp);
-      if (!entries.length) throw new Error('no vessel rows parsed');
-      fs.renameSync(tmp, src.file);
-      console.log(`[SANCTIONS:${key}] Saved ${entries.length} listed vessels`);
-      appLog.info('SANCTIONS', appLog.t('sanctions.list_updated', { list: key.toUpperCase() }), { navi: entries.length });
-    } catch (e) {
-      try { fs.unlinkSync(tmp); } catch { /* nothing to clean up */ }
-      console.error(`[SANCTIONS:${key}] Refresh failed: ${e.message}`);
-      appLog.error('SANCTIONS', appLog.t('sanctions.list_failed', { list: key.toUpperCase(), error: e.message }));
+ *  Returns { ok, vesselCount } per source.
+ *  Re-entrancy guard: the daily setInterval in server.js and admin-triggered
+ *  refreshes (POST /api/settings/sanctions/refresh) can race. Without a guard,
+ *  two concurrent calls both download to the same fixed `${src.file}.download`
+ *  temp path and interleave their writes, corrupting the parse (or letting a
+ *  half-written file get renamed over the good cache). A single in-flight
+ *  promise is shared by every caller instead of starting a second download. */
+let refreshing = null;
+function refresh(only) {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const keys = only ? [only] : activeKeys();
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    for (const key of keys) {
+      const src = SOURCES[key];
+      if (!src) continue;
+      const tmp = `${src.file}.download.${crypto.randomBytes(6).toString('hex')}`;
+      try {
+        console.log(`[SANCTIONS:${key}] Refreshing from ${src.url}`);
+        await downloadToFile(src.url, tmp);
+        // Sanity check before replacing the cache with garbage.
+        const entries = await src.parse(tmp);
+        if (!entries.length) throw new Error('no vessel rows parsed');
+        fs.renameSync(tmp, src.file);
+        console.log(`[SANCTIONS:${key}] Saved ${entries.length} listed vessels`);
+        appLog.info('SANCTIONS', appLog.t('sanctions.list_updated', { list: key.toUpperCase() }), { navi: entries.length });
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch { /* nothing to clean up */ }
+        console.error(`[SANCTIONS:${key}] Refresh failed: ${e.message}`);
+        appLog.error('SANCTIONS', appLog.t('sanctions.list_failed', { list: key.toUpperCase(), error: e.message }));
+      }
     }
-  }
-  return loadFromDisk();
+    return loadFromDisk();
+  })();
+  return refreshing.finally(() => { refreshing = null; });
 }
 
 /**

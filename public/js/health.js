@@ -1,7 +1,7 @@
 import { el } from './dom.js';
 import { S } from './store.js';
 import { api } from './api.js';
-import { t } from './i18n.js';
+import { t, DATE_LOCALE } from './i18n.js';
 import { fmtUptime, formatTime, escHtml } from './helpers.js';
 
 let healthTimer = null;
@@ -30,7 +30,7 @@ function streamBlock(title, h, extra = []) {
   }
 
   const connectedSince = h.connectedAt
-    ? new Date(h.connectedAt).toLocaleTimeString() + ' ' + new Date(h.connectedAt).toLocaleDateString()
+    ? new Date(h.connectedAt).toLocaleTimeString(DATE_LOCALE) + ' ' + new Date(h.connectedAt).toLocaleDateString(DATE_LOCALE)
     : '—';
 
   const connStatus = h.connected

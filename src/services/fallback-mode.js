@@ -255,11 +255,18 @@ const PORT_ARRIVALS_POLL_MS = 30 * 60 * 1000;
 // Returns how many units it actually spent, so sweep() can subtract them from
 // the budget before running the normal reposition pass.
 async function sweepPortDiscovery(cutoffIso, maxUnits) {
+  // Prune stale entries first (ports removed/unconfirmed since last sweep) —
+  // done against the full target set, not just what's "due" below, so an
+  // orphaned key doesn't linger just because its interval hadn't elapsed yet.
+  const targets = db.getPortDiscoveryTargets(cutoffIso);
+  const targetKeys = new Set(targets.map((p) => `${p.area_key}:${p.port_id}`));
+  for (const key of lastPortPollAt.keys()) {
+    if (!targetKeys.has(key)) lastPortPollAt.delete(key);
+  }
+
   if (maxUnits <= 0 || isCircuitOpen('mst')) return 0;
   const now = Date.now();
-  const due = db
-    .getPortDiscoveryTargets(cutoffIso)
-    .filter((p) => now - (lastPortPollAt.get(`${p.area_key}:${p.port_id}`) || 0) >= PORT_ARRIVALS_POLL_MS);
+  const due = targets.filter((p) => now - (lastPortPollAt.get(`${p.area_key}:${p.port_id}`) || 0) >= PORT_ARRIVALS_POLL_MS);
   if (!due.length) return 0;
 
   let used = 0;
@@ -316,6 +323,15 @@ async function sweep() {
   const candidates = candidatePool(cutoffIso);
   const __poolMs = Date.now() - __poolT0;
   if (__poolMs > 200) appLog.warn('PERF', `fallbackMode.candidatePool lento: ${__poolMs}ms (${candidates.length} navi)`);
+
+  // Prune stale entries (ship unfollowed/left area/reached AIS freshness
+  // since last sweep) so lastScrapeAt doesn't grow unbounded over months of
+  // churn — cheap once per sweep, never on the per-scrape hot path.
+  const candidateMmsis = new Set(candidates.map((sh) => sh.mmsi));
+  for (const mmsi of lastScrapeAt.keys()) {
+    if (!candidateMmsis.has(mmsi)) lastScrapeAt.delete(mmsi);
+  }
+
   if (!candidates.length) return;
   candidates.sort((a, b) => (lastScrapeAt.get(a.mmsi) || 0) - (lastScrapeAt.get(b.mmsi) || 0));
 

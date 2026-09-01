@@ -59,7 +59,15 @@ const HIGH_RISK_DEST = [
 ];
 
 // Pre-compiled word-boundary matchers for the tokens above (built once).
-const HIGH_RISK_DEST_RE = HIGH_RISK_DEST.map((k) => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
+// 'RUSSIA' and 'NORTH KOREA' get an optional trailing 'N' before the final
+// boundary so they also match adjectival forms ("RUSSIAN FEDERATION", "NORTH
+// KOREAN") — a plain \b fails there because the 'N' of RUSSIAN/KOREAN is itself
+// a word character, so there's no boundary right after "RUSSIA"/"KOREA".
+const HIGH_RISK_DEST_RE = HIGH_RISK_DEST.map((k) => {
+  const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const optionalTrailingN = k === 'RUSSIA' || k === 'NORTH KOREA' ? 'N?' : '';
+  return new RegExp(`\\b${esc}${optionalTrailingN}\\b`);
+});
 
 // True when any high-risk token appears (as a whole word) in an already-uppercased
 // free-text string (port + country label).
@@ -580,7 +588,7 @@ function computeRiskScore(ship, lang) {
     if (highRiskDest) ctx.push(L.ctxDest);
     if (embargoFlag) ctx.push(L.ctxEmbargoFlag);
     if (focFlag) ctx.push(L.ctxFoc);
-    factors.push({ label: L.highRiskCtx(ctx.join(', '), mult.toFixed(1)), points: Math.round(score - anomaly) });
+    factors.push({ label: L.highRiskCtx(ctx.join(', '), mult.toFixed(1)), points: Math.round(Math.min(100, anomaly * mult) - Math.min(100, anomaly)) });
   }
 
   // Resolve final source status:

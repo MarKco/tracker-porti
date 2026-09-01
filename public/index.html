@@ -1873,10 +1873,10 @@
 
   <!-- Modal lettura singola -->
   <div id="modal-overlay" class="hidden">
-    <div id="modal">
+    <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
       <div class="modal-header">
         <h2 id="modal-title" data-i18n="detail.readingTitle">Dettaglio lettura</h2>
-        <button id="modal-close">&times;</button>
+        <button id="modal-close" data-i18n-aria="modal.close">&times;</button>
       </div>
       <div id="modal-body"></div>
     </div>

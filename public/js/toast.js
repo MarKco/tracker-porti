@@ -1,5 +1,5 @@
 import { el } from './dom.js';
-import { escHtml } from './helpers.js';
+import { escHtml, formatLatLon } from './helpers.js';
 
 let toastTimer = null;
 
@@ -58,8 +58,8 @@ export function showToast(name, bbox) {
   });
   showAlert(
     `📍 Area: ${name}`,
-    `SW&nbsp;&nbsp;${swLat.toFixed(4)}°N, ${swLon.toFixed(4)}°E<br>` +
-      `NE&nbsp;&nbsp;${neLat.toFixed(4)}°N, ${neLon.toFixed(4)}°E<br>` +
+    `SW&nbsp;&nbsp;${formatLatLon(swLat, swLon, 4)}<br>` +
+      `NE&nbsp;&nbsp;${formatLatLon(neLat, neLon, 4)}<br>` +
       `<span class="toast-geojson">${escHtml(geojson)}</span>`
   );
 }

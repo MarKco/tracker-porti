@@ -157,11 +157,6 @@ function stripHtml(s) {
 function parseShipHtml(html) {
   const r = {};
 
-  const ogImg =
-    html.match(/property="og:image"\s+content="([^"]+)"/i) ||
-    html.match(/content="([^"]+)"\s+property="og:image"/i);
-  if (ogImg) r._photo = ogImg[1];
-
   const ogTitle =
     html.match(/property="og:title"\s+content="([^"]+)"/i) ||
     html.match(/content="([^"]+)"\s+property="og:title"/i);

@@ -161,6 +161,11 @@ function drawMarker(png, cx, cy) {
 
 // Draw a thick line between two pixels (used to connect a rendezvous pair).
 function drawLine(png, x0, y0, x1, y1) {
+  // Backstop: bad upstream coords (NaN/Infinity) would make x === x1 never
+  // true below, hanging the loop forever. Bail out, and also cap iterations
+  // as a belt-and-braces guard against any other unforeseen non-terminating case.
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return;
+  const maxSteps = png.width + png.height;
   const set = (x, y) => {
     for (let oy = -1; oy <= 1; oy++) {
       for (let ox = -1; ox <= 1; ox++) {
@@ -174,7 +179,7 @@ function drawLine(png, x0, y0, x1, y1) {
   const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
   const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx - dy, x = x0, y = y0;
-  for (;;) {
+  for (let steps = 0; steps <= maxSteps; steps++) {
     set(x, y);
     if (x === x1 && y === y1) break;
     const e2 = 2 * err;
@@ -191,14 +196,18 @@ function acquire() {
     active++;
     return Promise.resolve();
   }
-  return new Promise((r) => waiters.push(r)).then(() => {
-    active++;
-  });
+  // Do NOT increment `active` here: the slot isn't ours yet, just queued.
+  // release() hands it off synchronously to avoid a window where both the
+  // outgoing and incoming holder are uncounted/double-counted.
+  return new Promise((r) => waiters.push(r));
 }
 function release() {
-  active--;
   const next = waiters.shift();
-  if (next) next();
+  if (next) {
+    next(); // hand the freed slot straight to the waiter; `active` count unchanged
+  } else {
+    active--;
+  }
 }
 
 // The heavy pipeline: fetch/decode tiles, composite, mark, encode.
@@ -270,7 +279,11 @@ async function render(lat, lon, opts = {}) {
   const W = opts.width || 640;
   const H = opts.height || 400;
   const seamark = opts.seamark !== false;
-  const points = Array.isArray(opts.points) && opts.points.length ? opts.points : null;
+  const rawPoints = Array.isArray(opts.points) ? opts.points : null;
+  const finitePoints = rawPoints
+    ? rawPoints.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon))
+    : null;
+  const points = finitePoints && finitePoints.length ? finitePoints : null;
   const connect = !!opts.connect;
 
   // C — rendered-map cache: dedupe across events at (roughly) the same spot.

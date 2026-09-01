@@ -81,7 +81,7 @@ function renderFollowedActiveTable(ships) {
   el.follActiveBody.innerHTML = sorted
     .map(
       (s) => `
-    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''} ${s.search_mode ? 'follow-searching-row' : ''}" data-mmsi="${s.mmsi}">
+    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''} ${s.search_mode ? 'follow-searching-row' : ''}" data-mmsi="${s.mmsi}" tabindex="0" role="button">
       <td class="col-flags">${flagSeenButtonsHtml(s)}</td>
       <td>${s.search_mode ? '🔍' : formatTime(s.last_seen_at)}${(s.sf_last_at || s.mst_last_at) && s.last_seen_at ? `<div class="ship-name-sub"><span class="ais-lost-badge" data-tip="${t('follow.aisLostTip')}">${t('follow.aisLost', { ago: formatAgo(s.last_seen_at) })}</span></div>` : ''}</td>
       <td class="ship-name">${escHtml(s.ship_name) || '—'}${s.in_port ? ` <span class="port-badge">${t('port.badge')}</span>` : ''}${s.search_mode ? ` <span class="follow-search-badge" data-tip="${staleMonthsLabel()}">${t('follow.searchBadge')}</span>` : ''}${s.sf_last_at ? `<div class="ship-name-sub"><span class="follow-search-badge follow-sf-badge" data-tip="${t('follow.sfSeenTip')}">📍 ${t('follow.sfSeen', { time: formatTime(s.sf_last_at) })}</span></div>` : ''}${s.mst_last_at ? `<div class="ship-name-sub"><span class="follow-search-badge follow-sf-badge" data-tip="${t('follow.mstSeenTip')}">📍 ${t('follow.mstSeen', { time: formatTime(s.mst_last_at) })}</span></div>` : ''}</td>
@@ -114,7 +114,7 @@ function renderFollowedPastTable(ships) {
   el.follPastBody.innerHTML = sorted
     .map(
       (s) => `
-    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}">
+    <tr class="ship-row ${s.is_military ? 'military-row' : s.risk?.band === 'high' ? 'risk-row' : ''} ${s.flagged ? 'flagged-row' : ''} ${s.seen ? 'seen-row' : ''} ${s.chargedBy?.length ? 'charged-row' : ''}" data-mmsi="${s.mmsi}" tabindex="0" role="button">
       <td class="col-flags">${flagSeenButtonsHtml(s)}</td>
       <td class="ship-name">${escHtml(s.ship_name) || '—'}</td>
       <td class="mono">${s.mmsi}</td>
@@ -134,8 +134,11 @@ function applyFollActiveSortHeader() {
   const thead = el.follActiveBody?.closest('table')?.tHead;
   if (!thead) return;
   for (const th of thead.querySelectorAll('th[data-col]')) {
-    th.classList.toggle('sort-asc', th.dataset.col === follActiveSort.col && follActiveSort.dir === 'asc');
-    th.classList.toggle('sort-desc', th.dataset.col === follActiveSort.col && follActiveSort.dir === 'desc');
+    const asc = th.dataset.col === follActiveSort.col && follActiveSort.dir === 'asc';
+    const desc = th.dataset.col === follActiveSort.col && follActiveSort.dir === 'desc';
+    th.classList.toggle('sort-asc', asc);
+    th.classList.toggle('sort-desc', desc);
+    th.setAttribute('aria-sort', asc ? 'ascending' : desc ? 'descending' : 'none');
   }
 }
 
@@ -143,8 +146,11 @@ function applyFollPastSortHeader() {
   const thead = el.follPastBody?.closest('table')?.tHead;
   if (!thead) return;
   for (const th of thead.querySelectorAll('th[data-col]')) {
-    th.classList.toggle('sort-asc', th.dataset.col === follPastSort.col && follPastSort.dir === 'asc');
-    th.classList.toggle('sort-desc', th.dataset.col === follPastSort.col && follPastSort.dir === 'desc');
+    const asc = th.dataset.col === follPastSort.col && follPastSort.dir === 'asc';
+    const desc = th.dataset.col === follPastSort.col && follPastSort.dir === 'desc';
+    th.classList.toggle('sort-asc', asc);
+    th.classList.toggle('sort-desc', desc);
+    th.setAttribute('aria-sort', asc ? 'ascending' : desc ? 'descending' : 'none');
   }
 }
 
@@ -220,7 +226,7 @@ if (el.tabFollPast) el.tabFollPast.addEventListener('click', () => switchFollowe
   if (a.flagged) a.flagged.addEventListener('change', () => { S.followedFilter.flagged = a.flagged.checked; renderFollowedActiveTable(follActiveData); });
   if (a.exp) a.exp.addEventListener('click', () => {
     const sorted = sortShips(filterShips(follActiveData, S.followedFilter, { inPort: true }), follActiveSort.col, follActiveSort.dir);
-    exportShipsCsv(sorted, 'navi-seguite');
+    exportShipsCsv(sorted, t('export.filename.followed'));
   });
 
   const p = {
@@ -236,7 +242,7 @@ if (el.tabFollPast) el.tabFollPast.addEventListener('click', () => switchFollowe
   if (p.flagged) p.flagged.addEventListener('change', () => { S.followedPastFilter.flagged = p.flagged.checked; renderFollowedPastTable(follPastData); });
   if (p.exp) p.exp.addEventListener('click', () => {
     const sorted = sortShips(filterShips(follPastData, S.followedPastFilter), follPastSort.col, follPastSort.dir);
-    exportShipsCsv(sorted, 'navi-seguite-passate');
+    exportShipsCsv(sorted, t('export.filename.followedPast'));
   });
 }
 

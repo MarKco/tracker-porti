@@ -24,7 +24,7 @@ import { initNotifications, pollNotificationBadges } from './notifications.js';
 import { initOutageBanner, setOutage } from './outage.js';
 import { initTheme } from './theme.js';
 import { escHtml, cargoClassLabel } from './helpers.js';
-import { t, getLang, setLang, LANG_NAMES, applyToDOM } from './i18n.js';
+import { t, getLang, setLang, LANG_NAMES, applyToDOM, DATE_LOCALE } from './i18n.js';
 import './search.js'; // self-wiring: ship search ("Cerca e segui una nave")
 
 // ── Stream status ────────────────────────────────────────────────────────────
@@ -572,7 +572,7 @@ function renderSanctionsStatus(st) {
     el.sanctionsStatus.textContent = t('settings.sanctions.notLoaded');
     return;
   }
-  const when = st.lastRefreshed ? new Date(st.lastRefreshed).toLocaleString() : '—';
+  const when = st.lastRefreshed ? new Date(st.lastRefreshed).toLocaleString(DATE_LOCALE) : '—';
   let text = t('settings.sanctions.loaded')
     .replace('{n}', st.vesselCount)
     .replace('{date}', when);
@@ -591,7 +591,7 @@ function renderPscStatus(st) {
     return;
   }
   const c = st.flagCounts || { black: 0, grey: 0, white: 0 };
-  const when = st.bannedRefreshed ? new Date(st.bannedRefreshed).toLocaleString() : '—';
+  const when = st.bannedRefreshed ? new Date(st.bannedRefreshed).toLocaleString(DATE_LOCALE) : '—';
   el.pscStatus.textContent = t('settings.psc.loaded')
     .replace('{black}', c.black)
     .replace('{grey}', c.grey)
@@ -1576,7 +1576,7 @@ function renderAutoBackupList(backups) {
     return;
   }
   el.autoBackupList.innerHTML = backups.map((b) => {
-    const date = new Date(b.mtime).toLocaleString();
+    const date = new Date(b.mtime).toLocaleString(DATE_LOCALE);
     const size = formatFileSize(b.size);
     const isManual = b.filename.includes('-manualbackup-');
     const label = isManual ? t('settings.backup.manual') : t('settings.backup.auto');
@@ -1723,7 +1723,19 @@ function initCollapsibleSections() {
     toMove.forEach(child => body.appendChild(child));
     section.appendChild(body);
 
-    title.addEventListener('click', () => section.classList.toggle('collapsed'));
+    title.tabIndex = 0;
+    title.setAttribute('role', 'button');
+    title.setAttribute('aria-expanded', 'true');
+    const toggle = () => {
+      section.classList.toggle('collapsed');
+      title.setAttribute('aria-expanded', String(!section.classList.contains('collapsed')));
+    };
+    title.addEventListener('click', toggle);
+    title.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      toggle();
+    });
   });
 }
 
@@ -1733,7 +1745,7 @@ function tick() {
   pollNotificationBadges();
   if (el.syncTime) {
     const now = new Date();
-    el.syncTime.textContent = `↻ ${now.toLocaleTimeString('it-IT')}`;
+    el.syncTime.textContent = `↻ ${now.toLocaleTimeString(DATE_LOCALE)}`;
   }
   if (S.view === 'active') {
     loadActive();
@@ -1838,6 +1850,22 @@ function initToolbar() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') el.modalOverlay.classList.add('hidden');
   });
+
+  // Focus management for the shared modal: many call sites just toggle the
+  // `hidden` class directly (no single "openModal()" choke point to hook),
+  // so a class-attribute observer is the one place that sees every
+  // open/close regardless of which feature triggered it.
+  let modalOpener = null;
+  new MutationObserver(() => {
+    const isOpen = !el.modalOverlay.classList.contains('hidden');
+    if (isOpen && document.activeElement !== el.modal && !el.modal.contains(document.activeElement)) {
+      modalOpener = document.activeElement;
+      el.modal.focus();
+    } else if (!isOpen && modalOpener) {
+      modalOpener.focus?.();
+      modalOpener = null;
+    }
+  }).observe(el.modalOverlay, { attributes: true, attributeFilter: ['class'] });
 }
 
 // ── Active-map vertical resize handle ────────────────────────────────────────
@@ -1984,6 +2012,23 @@ function initRiskTooltip() {
     const badge = e.target.closest('.risk-badge[data-risk]');
     if (badge && !badge.contains(e.relatedTarget)) tip.classList.add('hidden');
   });
+  // Touch/keyboard path: hover events never fire on mobile, so tapping or
+  // focusing a badge needs its own path + outside-click/Escape dismissal.
+  // Always (re)shows rather than toggling: on desktop, mouseover already
+  // shows it before the click handler runs, so a hidden-state toggle would
+  // immediately hide what the hover just displayed.
+  document.addEventListener('click', (e) => {
+    const badge = e.target.closest('.risk-badge[data-risk]');
+    if (badge) {
+      e.stopPropagation();
+      show(badge);
+      return;
+    }
+    if (!tip.contains(e.target)) tip.classList.add('hidden');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') tip.classList.add('hidden');
+  });
 }
 
 // ── Glossary tooltip ─────────────────────────────────────────────────────────
@@ -2023,6 +2068,24 @@ function initGlossaryTooltip() {
   document.addEventListener('mouseout', (e) => {
     const icon = e.target.closest(TIP_SELECTOR);
     if (icon && !icon.contains(e.relatedTarget)) tip.classList.add('hidden');
+  });
+  // Touch/keyboard path, scoped to .eq-info only (the other TIP_SELECTOR
+  // entries are toggles/buttons with their own primary click behavior —
+  // hijacking their click would break them, not just add a tooltip). Always
+  // (re)shows rather than toggling: on desktop, mouseover already shows it
+  // before the click handler runs, so a hidden-state toggle would
+  // immediately hide what the hover just displayed.
+  document.addEventListener('click', (e) => {
+    const icon = e.target.closest('.eq-info[data-tip]');
+    if (icon) {
+      e.stopPropagation();
+      show(icon);
+      return;
+    }
+    if (!tip.contains(e.target)) tip.classList.add('hidden');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') tip.classList.add('hidden');
   });
 }
 

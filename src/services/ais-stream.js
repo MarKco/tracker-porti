@@ -125,7 +125,12 @@ function flushArrivals() {
   if (!arrivalNames.length) return;
   const names = arrivalNames;
   arrivalNames = [];
-  appLog.info('PORTO', appLog.t('port.arrivals', { count: names.length, list: names.join(', ') }), { navi: names.length });
+  // The msg field (unlike `data`) is never truncated by serializeData, so a
+  // busy area with hundreds of buffered arrivals could otherwise blow the log
+  // line (and every connected SSE log viewer) up to several KB.
+  const shown = names.slice(0, 20);
+  const list = shown.join(', ') + (names.length > shown.length ? ` +${names.length - shown.length} altre` : '');
+  appLog.info('PORTO', appLog.t('port.arrivals', { count: names.length, list }), { navi: names.length });
 }
 setInterval(flushArrivals, 60 * 1000);
 
@@ -262,8 +267,6 @@ function connect() {
         const areaKey = areaForActive(parsed.MetaData?.latitude ?? null, parsed.MetaData?.longitude ?? null);
         touchAreaTraffic(areaKey);
         const { arrivedFlagged, newShip, revisit, areaChange, arrived } = db.insert(parsed, areaKey);
-        // New data for this ship → its cached risk score is stale.
-        invalidateRiskCache(parsed.MetaData?.MMSI);
         if (newShip) enrichment.enrichNewShip(newShip);
         // Arrivals/departures change the mooring set for this area: mark it for
         // the next dirty-flush recompute so the berth list stays fresh.
@@ -402,6 +405,11 @@ function connect() {
             if (any) appLog.info('PORTO', appLog.t('port.area_change', { name: ship.ship_name || areaChange.mmsi }), { mmsi: areaChange.mmsi, da: areaChange.fromArea, a: areaChange.toArea });
           }
         }
+        // New data for this ship → its cached risk score is stale. Invalidated
+        // AFTER every block above that reads it (arrived/revisit/areaChange),
+        // so a single message with multiple events reuses the memoised score
+        // instead of forcing a fresh computeRiskScore per block.
+        invalidateRiskCache(parsed.MetaData?.MMSI);
         const m = areas.get(areaKey);
         if (m) m.totalReceived++;
         conn.sessionMessages++;

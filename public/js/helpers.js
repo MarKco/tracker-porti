@@ -10,6 +10,14 @@ export function escHtml(s) {
     .replace(/>/g, '&gt;');
 }
 
+// Signed decimal degrees → "12.34560°N, 8.76540°W" style label, hemisphere
+// suffix derived from sign instead of hardcoded N/E (wrong for south/west).
+export function formatLatLon(lat, lon, digits = 5) {
+  const ns = lat < 0 ? 'S' : 'N';
+  const ew = lon < 0 ? 'W' : 'E';
+  return `${Math.abs(lat).toFixed(digits)}°${ns}, ${Math.abs(lon).toFixed(digits)}°${ew}`;
+}
+
 export function formatTime(iso) {
   if (!iso) return '—';
   try {
@@ -85,10 +93,15 @@ const DIR_KEYS = {
   uscita:  ['dir-out',   'dir.out'],
   ferma:   ['dir-still', 'dir.still'],
 };
+export function directionLabel(dir) {
+  if (!dir) return '—';
+  const [, key] = DIR_KEYS[dir] || [null, null];
+  return key ? t(key) : dir;
+}
 export function directionBadge(dir) {
   if (!dir) return '<span class="dir-badge dir-unknown">—</span>';
-  const [cls, key] = DIR_KEYS[dir] || ['dir-unknown', null];
-  return `<span class="dir-badge ${cls}">${key ? t(key) : escHtml(dir)}</span>`;
+  const [cls] = DIR_KEYS[dir] || ['dir-unknown', null];
+  return `<span class="dir-badge ${cls}">${escHtml(directionLabel(dir))}</span>`;
 }
 
 const SHIP_TYPE_KEYS = {
@@ -222,7 +235,7 @@ function riskSrcDot(sources) {
 export function riskBadge(risk) {
   if (!risk || risk.score == null) return '<span class="risk-badge risk-na">—</span>';
   const data = escHtml(JSON.stringify({ score: risk.score, band: risk.band, factors: risk.factors || [], sources: risk.sources || {} }));
-  return `<span class="risk-badge ${riskClass(risk.score)}" data-risk="${data}">${riskSrcDot(risk.sources)}${risk.score}</span>`;
+  return `<span class="risk-badge ${riskClass(risk.score)}" data-risk="${data}" tabindex="0">${riskSrcDot(risk.sources)}${risk.score}</span>`;
 }
 
 const HTTP_STATUS = {

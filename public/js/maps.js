@@ -427,6 +427,7 @@ export async function loadTrack(mmsi, opts = {}) {
 
   try {
     const data = await api(`/api/ships/${mmsi}/track${qs}`);
+    if (S.detailMmsi !== mmsi) return;
 
     // Build the interval dropdown from the user's cuts + data range. On a fresh
     // open (no explicit range/window/segment) with cuts present, jump straight to
@@ -979,12 +980,14 @@ export function renderActiveMap(ships) {
     if (hasTrail && crowded) {
       const trailLatLngs = s.trail.map((p) => [p.lat, p.lon]);
       marker.on('mouseover', () => {
-        if (activeHoverTrail) S.activeMap.removeLayer(activeHoverTrail);
-        activeHoverTrail = L.polyline(trailLatLngs, { color: style.color, weight: 2, opacity: 0.7 }).addTo(S.activeMap);
+        if (activeHoverTrail) S.activeMarkersLayer.removeLayer(activeHoverTrail);
+        activeHoverTrail = L.polyline(trailLatLngs, { color: style.color, weight: 2, opacity: 0.7 }).addTo(
+          S.activeMarkersLayer
+        );
       });
       marker.on('mouseout', () => {
         if (activeHoverTrail) {
-          S.activeMap.removeLayer(activeHoverTrail);
+          S.activeMarkersLayer.removeLayer(activeHoverTrail);
           activeHoverTrail = null;
         }
       });

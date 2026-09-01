@@ -22,8 +22,12 @@ const { requireAdmin, setSessionCookie } = require('../middleware/session-auth')
 const router = express.Router();
 
 // Whole-DB export/backup/restore exposes every user's data and can overwrite the
-// entire database — admin only.
-router.use(requireAdmin);
+// entire database — admin only. Scoped to this router's own paths (like
+// logs.js/app-config.js do) instead of a path-less router.use(requireAdmin):
+// this router is mounted last in routes/index.js, so an unscoped guard would
+// turn any unmatched /api/* request that reaches this far into a 403
+// "richiede amministratore" instead of Express's normal 404.
+router.use(['/export', '/backup', '/backups', '/restore', '/bundle'], requireAdmin);
 
 const BUNDLE_FORMAT = 'tracker-porti-bundle';
 const BACKUP_DIR = path.join(__dirname, '..', '..', 'data', 'backups');
@@ -604,7 +608,7 @@ router.get('/bundle', (req, res) => {
 // to disk and the DB is streamed out of it — never base64-decoded into the heap.
 router.post('/bundle/import', async (req, res) => {
   const tmpBundle = path.join(os.tmpdir(), `tracker-porti-bundle-upload-${process.pid}-${Date.now()}.tpbk`);
-  const tmpDb = path.join(os.tmpdir(), `tracker-porti-bundle-restore-${process.pid}.db`);
+  const tmpDb = path.join(os.tmpdir(), `tracker-porti-bundle-restore-${process.pid}-${Date.now()}.db`);
   let ok;
   try {
     ok = await streamUploadToFile(req, res, tmpBundle, UPLOAD_LIMIT_BYTES);

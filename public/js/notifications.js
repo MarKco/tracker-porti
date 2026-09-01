@@ -179,7 +179,9 @@ function createFeed({ kind, btn, badgeEl, titleKey, buildMessage, isGroup }) {
         cancel();
         try {
           await api(`/api/notifications?kind=${kind}`, 'DELETE');
-          el.modalBody.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
+          if (el.modalBody.contains(list)) {
+            el.modalBody.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
+          }
           updateBadge(badgeEl, 0);
         } catch {
           items.forEach((i) => i.classList.remove('notif-deleting'));
@@ -228,7 +230,7 @@ function createFeed({ kind, btn, badgeEl, titleKey, buildMessage, isGroup }) {
             const res = await api(`/api/notifications/${id}?kind=${kind}`, 'DELETE');
             item?.remove();
             updateBadge(badgeEl, res.unread || 0);
-            if (!list.querySelector('.notif-item')) {
+            if (el.modalBody.contains(list) && !list.querySelector('.notif-item')) {
               el.modalBody.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
             }
           } catch {

@@ -28,7 +28,9 @@ function notifyAreaOwners(area, prefKey, notif) {
   for (const uid of db.getAreaOwners(area)) {
     const p = userPrefs.get(uid);
     if (p.notificationsEnabled && p[prefKey]) {
-      db.addNotification({ user_id: uid, ...notif });
+      const notifNoBerthId = { ...notif };
+      delete notifNoBerthId.berth_id;
+      db.addNotification({ user_id: uid, ...notifNoBerthId });
     }
     // Telegram has its own per-category toggle, independent of the in-app one.
     // lat/lon drive the static map + the "open in map" link; the berth centroid
@@ -349,6 +351,7 @@ async function syncMooringsIncremental(area) {
 // ── Characterisation ─────────────────────────────────────────────────────────
 function characterize(members) {
   const count = members.length;
+  if (count === 0) return { label: null, dist: [], count: 0, hazmatPct: 0 };
   const tally = {};
   let hazmat = 0;
   for (const m of members) {

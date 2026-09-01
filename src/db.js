@@ -1569,7 +1569,7 @@ function getUserFollowedShips(userId) {
       `SELECT s.*, f.follow_started_at, f.follow_ended_at FROM user_follows f
        JOIN ships s ON s.mmsi = f.mmsi
        WHERE f.user_id = ? AND f.followed = 1
-       ORDER BY s.seen ASC, s.last_seen_at DESC`
+       ORDER BY s.last_seen_at DESC`
     )
     .all(userId);
 }
@@ -2350,7 +2350,7 @@ function getActiveShips(area, boxes = null) {
     .prepare(
       `SELECT * FROM ships
        WHERE ${ACTIVE_PREDICATE} ${filter} ${geo}
-       ORDER BY seen ASC, last_seen_at DESC`
+       ORDER BY last_seen_at DESC`
     )
     .all(...params);
 }
@@ -2424,7 +2424,7 @@ function getPastShips(area, boxes = null) {
     .prepare(
       `SELECT * FROM ships
        WHERE NOT ${ACTIVE_PREDICATE} ${filter} ${geo}
-       ORDER BY seen ASC, last_seen_at DESC`
+       ORDER BY last_seen_at DESC`
     )
     .all(...params);
 }
@@ -2440,6 +2440,15 @@ function getPastShipsCount(area, boxes = null) {
 
 function getShip(mmsi) {
   return db.prepare('SELECT * FROM ships WHERE mmsi = ?').get(mmsi) || null;
+}
+
+// Batch fetch for callers that would otherwise call getShip() once per ship in
+// a loop (e.g. the replay endpoint over hundreds of distinct MMSIs per request).
+function getShipsByMmsis(mmsis) {
+  if (!mmsis.length) return new Map();
+  const ph = mmsis.map(() => '?').join(', ');
+  const rows = db.prepare(`SELECT * FROM ships WHERE mmsi IN (${ph})`).all(...mmsis);
+  return new Map(rows.map((r) => [r.mmsi, r]));
 }
 
 // Free-text search over the local fleet for the ship-search feature: matches a
@@ -3921,6 +3930,7 @@ module.exports = {
   autoStopStaleFollows,
   setFollow,
   getShip,
+  getShipsByMmsis,
   searchShipsByName,
   getShipReadings,
   getShipTrackRange,

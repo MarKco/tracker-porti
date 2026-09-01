@@ -628,6 +628,7 @@ router.get('/ships/:mmsi/track', (req, res) => {
   const useScraped = req.query.scraped === '1' && extras.length > 0;
   const sources = useScraped ? ['ais', ...extras] : ['ais'];
 
+  const range = db.getShipTrackRange(mmsi, sources);
   let fromIso = null, toIso = null;
   if (req.query.from || req.query.to) {
     // Segment / custom range — either bound may be open (a segment's first has no
@@ -635,7 +636,6 @@ router.get('/ships/:mmsi/track', (req, res) => {
     fromIso = req.query.from ? String(req.query.from) : null;
     toIso   = req.query.to ? String(req.query.to) : null;
   } else if (req.query.window && req.query.window !== 'all') {
-    const range = db.getShipTrackRange(mmsi, sources);
     if (range && range.hi) {
       const hours = req.query.window === '7d' ? 168 : req.query.window === '24h' ? 24 : 6;
       toIso   = range.hi;
@@ -643,7 +643,6 @@ router.get('/ships/:mmsi/track', (req, res) => {
     }
   }
 
-  const range = db.getShipTrackRange(mmsi, sources);
   // Whether the ship has any SF/MST fix at all (regardless of toggle) — the
   // client shows the toggle only when there is scraped data to add.
   const extraAvailable = extras.length > 0 && db.hasShipScrapedPositions(mmsi, extras);
@@ -729,9 +728,10 @@ router.get('/replay', (req, res) => {
     g.fixes.push({ t: r.received_at, lat: r.lat, lon: r.lon, cog: r.cog, sog: r.sog });
   }
 
+  const shipRows = db.getShipsByMmsis([...byMmsi.keys()]);
   const ships = [];
   for (const g of byMmsi.values()) {
-    const shipRow = db.getShip(g.mmsi);
+    const shipRow = shipRows.get(g.mmsi);
     const mil = shipRow ? isMilitary(shipRow) : false;
     g.band = shipRow ? computeRiskScoreCached(shipRow, lang).band : 'low';
     g.flagged = mil || flaggedSet.has(g.mmsi);

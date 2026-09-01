@@ -3,7 +3,7 @@
 const express = require('express');
 const db = require('../db');
 const appLog = require('../services/app-log');
-const { pendingAlerts } = require('../realtime');
+const { drainAlertsForUser } = require('../realtime');
 const { clampLimit, clampOffset, parseId } = require('../lib/params');
 
 const router = express.Router();
@@ -23,7 +23,7 @@ router.delete('/readings', (req, res) => {
     return res.status(403).json({ error: 'Area non assegnata' });
   }
   db.deleteAll(area);
-  pendingAlerts.length = 0;
+  drainAlertsForUser(req.user.id);
   appLog.warn('DATA', appLog.t('data.area_cleared'), { area });
   res.json({ ok: true, area });
 });

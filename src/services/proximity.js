@@ -170,14 +170,17 @@ function scanAll() {
   }
 }
 
+let scanTimer = null;
+
 function init() {
+  if (scanTimer) return;
   if (!(PROXIMITY.SCAN_MIN > 0)) {
     appLog.info('PROXIMITY', appLog.t('proximity.disabled'));
     return;
   }
   // First sweep shortly after boot, then on the configured cadence.
   setTimeout(scanAll, 30 * 1000);
-  setInterval(scanAll, PROXIMITY.SCAN_MIN * 60 * 1000);
+  scanTimer = setInterval(scanAll, PROXIMITY.SCAN_MIN * 60 * 1000);
 }
 
 module.exports = { init, scanAll, scanArea };

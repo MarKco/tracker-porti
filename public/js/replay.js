@@ -36,6 +36,8 @@ function isoToLocalInput(iso) {
 }
 const localInputToIso = (v) => (v ? new Date(v).toISOString() : null);
 
+let loadToken = 0;
+
 let els = null;
 function dom() {
   if (els) return els;
@@ -154,6 +156,7 @@ async function load(params) {
   const R = S.replay;
   const e = dom();
   if (!R) return;
+  const myToken = ++loadToken;
   R.lastParams = params;
   pause();
   const area = e.area.value;
@@ -168,10 +171,12 @@ async function load(params) {
   try {
     data = await api(`/api/replay?${q.toString()}`);
   } catch {
+    if (myToken !== loadToken) return; // superseded by a newer load()
     e.status.textContent = t('replay.error');
     return;
   }
   if (!S.replay) return; // exited while loading
+  if (myToken !== loadToken) return; // a newer load() started meanwhile — discard stale response
   buildScene(data);
 }
 
@@ -196,7 +201,7 @@ function buildScene(data) {
     marker.bindTooltip(`${escHtml(sh.name || String(sh.mmsi))} · ${escHtml(shipTypeLabel(sh.type))}`);
     marker.on('click', () => window.openShipDetail && window.openShipDetail(sh.mmsi));
     const trail = L.polyline([], { color: style.fillColor, weight: 2.5, opacity: 0.5 });
-    R.ships.push({ mmsi: sh.mmsi, name: sh.name, band: sh.band, fixes, marker, trail, shown: false, idx: 0 });
+    R.ships.push({ mmsi: sh.mmsi, name: sh.name, band: sh.band, fixes, marker, trail, shown: false, idx: 0, tailStart: 0 });
   }
 
   // Window bounds: from/to come back resolved+clamped from the server.
@@ -237,15 +242,18 @@ function renderFrame() {
   for (const s of R.ships) {
     const f = s.fixes;
     let pos = null;
+    let segIdx = null;
     if (T >= f[0].ms && T <= f[f.length - 1].ms) {
       if (f.length === 1) {
         pos = [f[0].lat, f[0].lon];
+        segIdx = 0;
       } else {
         // Find the segment [a,b] straddling T (linear scan from the cached index).
         let i = Math.min(s.idx, f.length - 2);
         while (i > 0 && f[i].ms > T) i--;
         while (i < f.length - 2 && f[i + 1].ms < T) i++;
         s.idx = i;
+        segIdx = i;
         const a = f[i], b = f[i + 1];
         const gap = b.ms - a.ms;
         if (gap <= R.maxGapMs) {
@@ -265,8 +273,14 @@ function renderFrame() {
     if (pos) {
       if (!s.shown) { s.marker.addTo(R.layer); s.trail.addTo(R.layer); s.shown = true; }
       s.marker.setLatLng(pos);
-      // Trail: fixes within the trailing window + the interpolated head.
-      const tailPts = f.filter((p) => p.ms >= T - R.tailMs && p.ms <= T).map((p) => [p.lat, p.lon]);
+      // Trail: fixes within the trailing window, tracked via an incremental
+      // index (tailStart) instead of re-filtering the whole fixes array every
+      // frame — advances/rewinds with the cached T, same style as s.idx above.
+      let ti = Math.min(s.tailStart, segIdx);
+      while (ti > 0 && f[ti - 1].ms >= T - R.tailMs) ti--;
+      while (ti < segIdx && f[ti].ms < T - R.tailMs) ti++;
+      s.tailStart = ti;
+      const tailPts = f.slice(ti, segIdx + 1).map((p) => [p.lat, p.lon]);
       tailPts.push(pos);
       s.trail.setLatLngs(tailPts);
       visible++;

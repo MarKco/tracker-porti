@@ -237,6 +237,7 @@ router.post('/app-config', (req, res) => {
   const text = readFileText();
   const changed = [];
   try {
+    const staged = [];
     for (const [key, rawVal] of Object.entries(values)) {
       if (!KEY_RE.test(key)) throw new Error(`Chiave non valida: ${key}`);
       const cur = readKey(text, key);
@@ -256,11 +257,13 @@ router.post('/app-config', (req, res) => {
         out = String(n);
       }
 
-      if (out !== cur.value) {
-        saveAppProperty(key, out);
-        appLog.info('CONFIG', appLog.t('config.param_changed', { key, value: out, old: cur.value }));
-        changed.push(key);
-      }
+      if (out !== cur.value) staged.push({ key, out, old: cur.value });
+    }
+
+    for (const { key, out, old } of staged) {
+      saveAppProperty(key, out);
+      appLog.info('CONFIG', appLog.t('config.param_changed', { key, value: out, old }));
+      changed.push(key);
     }
     if (changed.length) {
       appLog.warn('CONFIG', appLog.t('config.restart_required', { count: changed.length }), { chiavi: changed });

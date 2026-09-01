@@ -133,6 +133,7 @@ export const el = {
 
   // Generic modal
   modalOverlay: $('modal-overlay'),
+  modal: $('modal'),
   modalTitle: $('modal-title'),
   modalBody: $('modal-body'),
   modalClose: $('modal-close'),

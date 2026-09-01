@@ -87,7 +87,7 @@ async function openLogModal(id) {
       const origin = window.location.origin;
       let curl = `curl -X ${e.method} '${origin}${e.path}'`;
       if (e.request_body) {
-        curl += ` \\\n  -H 'Content-Type: application/json' \\\n  -d '${e.request_body.replace(/'/g, "\\'")}'`;
+        curl += ` \\\n  -H 'Content-Type: application/json' \\\n  -d '${e.request_body.replace(/'/g, "'\\''")}'`;
       }
       curlSection = `
         <div class="log-detail-section">
