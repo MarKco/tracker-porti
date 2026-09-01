@@ -19,6 +19,7 @@ export const el = {
   outageBanner: $('outage-banner'),
   outageBannerText: $('outage-banner-text'),
   outageBannerClose: $('outage-banner-close'),
+  fallbackInfoBadge: $('fallback-info-badge'),
 
   // "Navi presenti" view header
   activeAreaTitle: $('active-area-title'),

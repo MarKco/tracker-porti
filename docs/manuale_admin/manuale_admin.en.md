@@ -193,6 +193,8 @@ The **Activity log** (see above) also records every successful reposition (`Fall
 
 If a source is paused for suspected blocking, you get a dedicated alert — **administrators only** — via in-app notification, Telegram (toggle in Settings → External integrations → Telegram, "suspected ban" entry) and a hint in the AIS-outage banner while logged in as an admin.
 
+**The "Fallback mode active" alert can be closed without disappearing for good**: as an administrator, closing (✕) the banner at the top while it shows the fallback message replaces it with a small yellow **ℹ icon** next to the app title, at the top. Clicking the icon reopens the same alert in a window. The dismissal is remembered even after reloading the page, as long as it's the same fallback window: if a different area goes into fallback (or the current one clears and a new one starts), the full banner shows up once again.
+
 > ℹ️ The **AIS outage banner** (shown to every user, when the whole AISStream service has a problem) remains a **separate**, unchanged mechanism — see above. Per-area fallback mode raises no notifications of its own: it's designed to stay silent even while continuously active on a poorly-covered area.
 
 ---

@@ -1751,6 +1751,16 @@ pre {
 .area-badge-warn { color: var(--amber); }
 .area-badge-info { color: var(--text-muted); }
 
+/* Fallback-mode info badge in the app header (button, not span — reset UA chrome). */
+button.area-badge-warn#fallback-info-badge {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 1.05em;
+  cursor: pointer;
+}
+
 /* Generic status-badge variants (used by the port-discovery manual-run
    control in Settings → Diagnostica AIS, and available for any future
    confirmed/review/rejected-style status display). */

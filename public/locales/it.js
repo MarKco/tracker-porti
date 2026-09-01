@@ -642,6 +642,8 @@ export default {
   'outage.streamBanner': 'Problema di connessione AIS ({stream}): la riconnessione è in corso da diversi minuti. I dati potrebbero non aggiornarsi.',
   'outage.fallbackStillActive': 'Modalità fallback attiva su almeno un\'area: alcune posizioni arrivano da scraping ShipFinder/MyShipTracking, non dal feed AIS.',
   'outage.fallbackAdminCta': 'Admin: dettaglio per area in Impostazioni → Diagnostica AIS, attiva/disattiva dalla schermata Aree.',
+  'outage.fallbackBadgeTip': 'Modalità fallback attiva — clicca per dettagli',
+  'outage.fallbackBadgeTitle': 'Modalità fallback attiva',
   'outage.dismiss': 'Nascondi',
 
   // ── Log panel ──────────────────────────────────────────────────────────────

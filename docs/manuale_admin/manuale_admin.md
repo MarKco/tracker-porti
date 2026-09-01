@@ -193,6 +193,8 @@ Il **Log attività** (vedi sopra) riporta anche ogni riposizionamento riuscito (
 
 Se una sorgente viene sospesa per sospetto blocco, ricevi un **alert dedicato — solo per gli amministratori** — via notifica in-app, Telegram (attivabile/disattivabile nella scheda Impostazioni → Integrazioni esterne → Telegram, voce "sospetto ban") e un avviso nel banner di disservizio AIS quando sei loggato come admin.
 
+**L'alert "Modalità fallback attiva" può essere chiuso senza sparire del tutto**: da amministratore, chiudendo (✕) il banner in alto quando mostra il messaggio di fallback, al suo posto compare una piccola icona **ℹ gialla** accanto al titolo dell'app, in alto. Un click sull'icona riapre lo stesso alert in una finestra. La chiusura è ricordata anche ricaricando la pagina, finché resta la stessa finestra di fallback: se un'area diversa entra in fallback (o quella corrente si chiude e ne riparte una nuova), il banner completo torna a comparire una volta.
+
 > ℹ️ Il **banner di disservizio AIS** (a tutti gli utenti, quando l'intero servizio AISStream ha un problema) resta un meccanismo **separato** e invariato — vedi sopra. La modalità fallback per-area non genera notifiche proprie: è pensata per restare silenziosa anche quando è attiva di continuo su un'area con scarsa copertura.
 
 ---
