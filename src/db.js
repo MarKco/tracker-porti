@@ -71,6 +71,31 @@ function runTransaction(fn) {
   return db.transaction(fn)();
 }
 
+// TIMESTAMPS: every column holds ISO strings ('2026-01-31T10:00:00.000Z') and is
+// compared as text. Never compare them with SQLite's datetime('now', …), which
+// yields '2026-01-31 10:00:00': 'T' sorts after ' ', so any time on the same day
+// looks newer than the cutoff (departures were only logged after midnight UTC, the
+// 6-hour "active" window lasted a whole day). Use
+// strftime('%Y-%m-%dT%H:%M:%fZ', 'now', …).
+
+// Most queries below are prepared at call time, and compiling them cost more than
+// running them on the list endpoints. Keep the compiled statements; the cap bounds
+// the ones with interpolated bounding boxes.
+const MAX_CACHED_STATEMENTS = 300;
+const statements = new Map();
+const compile = db.prepare.bind(db);
+db.prepare = (sql) => {
+  let st = statements.get(sql);
+  if (st) statements.delete(sql); // re-insert below: Map order = least recently used first
+  else {
+    st = compile(sql);
+    if (/\b(restore|PRAGMA)\b/i.test(sql)) return st; // attached DB / schema: always fresh
+    if (statements.size >= MAX_CACHED_STATEMENTS) statements.delete(statements.keys().next().value);
+  }
+  statements.set(sql, st);
+  return st;
+};
+
 db.exec(`PRAGMA journal_mode = WAL`);
 db.exec(`PRAGMA synchronous = NORMAL`);
 // Wait (and retry internally) up to 5s for a lock instead of throwing
@@ -150,7 +175,6 @@ db.exec(`
     draught REAL
   );
   CREATE INDEX IF NOT EXISTS idx_port_events_ts ON port_events(ts DESC);
-  CREATE INDEX IF NOT EXISTS idx_port_events_mmsi ON port_events(mmsi);
 `);
 
 // Notifications — in-app alert feed shown in the sidebar. Only the last
@@ -593,6 +617,10 @@ for (const col of ['stop_min_sog REAL', 'stopped INTEGER']) {
   try { db.exec(`ALTER TABLE port_events ADD COLUMN ${col}`); } catch { /* already exists */ }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_port_events_area_mmsi ON port_events(area, mmsi, ts)');
+// Covers the per-ship history, the departure check (every minute) and the average
+// stay; supersedes the plain (mmsi) index.
+db.exec('CREATE INDEX IF NOT EXISTS idx_port_events_ship ON port_events(mmsi, ts, event_type, area)');
+db.exec('DROP INDEX IF EXISTS idx_port_events_mmsi');
 
 // Provenance of a position row. 'ais' (default) = broadcast we received live;
 // non-'ais' (e.g. 'sf' = ShipFinder) = a position obtained by scraping to re-locate
@@ -913,7 +941,7 @@ const deleteUserSessionsStmt = db.prepare('DELETE FROM sessions WHERE user_id = 
 // Cascade a user's per-user data on delete (no FKs in this schema). Areas left
 // memberless are re-homed to the admin by migrateMultiUser on the next boot.
 function deleteUser(id) {
-  for (const t of ['sessions', 'user_areas', 'user_flags', 'user_follows', 'user_mutes', 'user_seen', 'user_ship_charges', 'user_settings', 'notifications']) {
+  for (const t of ['sessions', 'user_areas', 'user_flags', 'user_follows', 'user_mutes', 'user_seen', 'user_ship_charges', 'user_settings', 'user_track_cuts', 'notifications']) {
     db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(id);
   }
   deleteUserStmt.run(id);
@@ -1743,14 +1771,14 @@ function autoStopStaleFollowsAll(hours) {
     .prepare(
       `SELECT f.user_id, f.mmsi, s.ship_name FROM user_follows f JOIN ships s ON s.mmsi = f.mmsi
        WHERE f.followed = 1
-         AND f.follow_started_at < datetime('now', ?)
+         AND f.follow_started_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
          AND (
            SELECT MAX(t) FROM (
              SELECT s.last_seen_at AS t
              UNION ALL
              SELECT (SELECT MAX(received_at) FROM readings r WHERE r.mmsi = f.mmsi AND r.source <> 'ais')
            )
-         ) < datetime('now', ?)`
+         ) < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)`
     )
     .all(`-${hours} hours`, `-${hours} hours`);
   if (stale.length) {
@@ -1781,11 +1809,15 @@ const insertReadingSourced = db.prepare(`
 
 const pruneStmt = db.prepare(`
   DELETE FROM readings
-  WHERE message_type = ? AND id NOT IN (
-    SELECT id FROM readings WHERE message_type = ? ORDER BY id DESC LIMIT ?
+  WHERE message_type = ? AND id <= (
+    SELECT id FROM readings WHERE message_type = ? ORDER BY id DESC LIMIT 1 OFFSET ?
   )
 `);
 
+// Reports of one ship can arrive out of order (different sources, different delays),
+// so position and presence only move forward in time. A stored time in the future
+// (written before parseGoTime capped it) never blocks an update.
+const NEWER = `(excluded.last_seen_at >= ships.last_seen_at OR ships.last_seen_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 const upsertShipStmt = db.prepare(`
   INSERT INTO ships (mmsi, ship_name, first_seen_at, last_seen_at,
     last_latitude, last_longitude, last_sog, last_cog, last_navigational_status,
@@ -1794,12 +1826,12 @@ const upsertShipStmt = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(mmsi) DO UPDATE SET
     ship_name = COALESCE(excluded.ship_name, ships.ship_name),
-    last_seen_at = excluded.last_seen_at,
-    last_latitude = COALESCE(excluded.last_latitude, ships.last_latitude),
-    last_longitude = COALESCE(excluded.last_longitude, ships.last_longitude),
-    last_sog = COALESCE(excluded.last_sog, ships.last_sog),
-    last_cog = COALESCE(excluded.last_cog, ships.last_cog),
-    last_navigational_status = COALESCE(excluded.last_navigational_status, ships.last_navigational_status),
+    last_seen_at = CASE WHEN ${NEWER} THEN excluded.last_seen_at ELSE ships.last_seen_at END,
+    last_latitude = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_latitude, ships.last_latitude) ELSE ships.last_latitude END,
+    last_longitude = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_longitude, ships.last_longitude) ELSE ships.last_longitude END,
+    last_sog = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_sog, ships.last_sog) ELSE ships.last_sog END,
+    last_cog = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_cog, ships.last_cog) ELSE ships.last_cog END,
+    last_navigational_status = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_navigational_status, ships.last_navigational_status) ELSE ships.last_navigational_status END,
     ship_type = COALESCE(excluded.ship_type, ships.ship_type),
     destination = COALESCE(excluded.destination, ships.destination),
     max_draught = COALESCE(excluded.max_draught, ships.max_draught),
@@ -1810,7 +1842,7 @@ const upsertShipStmt = db.prepare(`
     dim_port = COALESCE(excluded.dim_port, ships.dim_port),
     dim_starboard = COALESCE(excluded.dim_starboard, ships.dim_starboard),
     eta = COALESCE(excluded.eta, ships.eta),
-    last_area = excluded.last_area
+    last_area = CASE WHEN ${NEWER} THEN excluded.last_area ELSE ships.last_area END
 `);
 
 // Static data only, for ships already known (see services/static-backfill.js). The
@@ -1978,6 +2010,14 @@ const lastEventWasDepartedStmt = db.prepare(`
 `);
 
 function parseGoTime(t) {
+  // Never in the future: a receiver with a wrong clock would otherwise make its
+  // ships look "seen" ahead of time and every later genuine report look old.
+  const iso = parseGoTimeRaw(t);
+  const now = new Date().toISOString();
+  return iso > now ? now : iso;
+}
+
+function parseGoTimeRaw(t) {
   if (!t) return new Date().toISOString();
   try {
     const iso = t
@@ -2012,6 +2052,11 @@ function formatEta(e) {
   return String(e).trim() || null;
 }
 
+// 102.3 kn is AIS for "speed not available"; stored as is it reads as underway.
+function aisSog(sog) {
+  return sog == null || sog >= 102.3 ? null : sog;
+}
+
 function insert(parsed, areaKey = '') {
   const { MessageType, MetaData, Message } = parsed;
   const meta = MetaData || {};
@@ -2025,7 +2070,7 @@ function insert(parsed, areaKey = '') {
     latitude: meta.latitude ?? null,
     longitude: meta.longitude ?? null,
     navigational_status: msgData.NavigationalStatus?.toString() ?? null,
-    sog: msgData.Sog ?? null,
+    sog: aisSog(msgData.Sog),
     cog: msgData.Cog ?? null,
     true_heading: msgData.TrueHeading ?? null,
     // raw_json is only consumed by the CSV export, to recover the extra fields
@@ -2039,9 +2084,10 @@ function insert(parsed, areaKey = '') {
         ? JSON.stringify(parsed)
         : '',
     // Static data fields — only present in ShipStaticData / ExtendedClassB
-    ship_type: msgData.Type ?? null,
+    // 0 is AIS for "not available": it must not overwrite a known value.
+    ship_type: msgData.Type || null,
     destination: msgData.Destination?.trim() || null,
-    max_draught: msgData.MaximumStaticDraught ?? null,
+    max_draught: msgData.MaximumStaticDraught || null,
     call_sign: msgData.CallSign?.trim() || null,
     imo_number: msgData.ImoNumber || null,
     dim_bow: msgData.DimensionToBow || null,
@@ -2081,7 +2127,9 @@ function insert(parsed, areaKey = '') {
     // Area change = ship was last seen in a different (non-empty) area than the
     // one this message belongs to. Checked before the upsert overwrites last_area.
     const prevArea = existing?.last_area || '';
-    if (prevArea && areaKey && prevArea !== areaKey) {
+    // A report older than the last one (AISHub runs minutes behind the receivers)
+    // says where the ship WAS: not a move.
+    if (prevArea && areaKey && prevArea !== areaKey && row.received_at >= existing.last_seen_at) {
       // Two questions the notifier needs answered before it can honestly say
       // "moved from X to Y": did the ship actually CALL at X (or just cross the
       // bbox), and is that call recent enough to explain its presence here now?
@@ -2170,13 +2218,13 @@ const upsertFollowStmt = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(mmsi) DO UPDATE SET
     ship_name = COALESCE(excluded.ship_name, ships.ship_name),
-    last_seen_at = excluded.last_seen_at,
-    last_latitude = COALESCE(excluded.last_latitude, ships.last_latitude),
-    last_longitude = COALESCE(excluded.last_longitude, ships.last_longitude),
-    last_sog = COALESCE(excluded.last_sog, ships.last_sog),
-    last_cog = COALESCE(excluded.last_cog, ships.last_cog),
-    last_navigational_status = COALESCE(excluded.last_navigational_status, ships.last_navigational_status),
-    last_area = CASE WHEN excluded.last_area != '' THEN excluded.last_area ELSE ships.last_area END
+    last_seen_at = CASE WHEN ${NEWER} THEN excluded.last_seen_at ELSE ships.last_seen_at END,
+    last_latitude = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_latitude, ships.last_latitude) ELSE ships.last_latitude END,
+    last_longitude = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_longitude, ships.last_longitude) ELSE ships.last_longitude END,
+    last_sog = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_sog, ships.last_sog) ELSE ships.last_sog END,
+    last_cog = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_cog, ships.last_cog) ELSE ships.last_cog END,
+    last_navigational_status = CASE WHEN ${NEWER} THEN COALESCE(excluded.last_navigational_status, ships.last_navigational_status) ELSE ships.last_navigational_status END,
+    last_area = CASE WHEN excluded.last_area != '' AND ${NEWER} THEN excluded.last_area ELSE ships.last_area END
 `);
 
 // Lightweight write for positions arriving on the follow stream. Updates the
@@ -2205,7 +2253,7 @@ function insertFollowPosition(parsed, area = '') {
     lat,
     lon,
     msgData.NavigationalStatus?.toString() ?? null,
-    msgData.Sog ?? null,
+    aisSog(msgData.Sog),
     msgData.Cog ?? null,
     msgData.TrueHeading ?? null,
     MessageType === 'ShipStaticData' || MessageType === 'ExtendedClassBPositionReport'
@@ -2221,7 +2269,7 @@ function insertFollowPosition(parsed, area = '') {
     received_at,
     lat,
     lon,
-    msgData.Sog ?? null,
+    aisSog(msgData.Sog),
     msgData.Cog ?? null,
     msgData.NavigationalStatus?.toString() ?? null,
     area
@@ -2329,7 +2377,7 @@ function checkAndLogDepartures() {
       `
     SELECT mmsi, ship_name, ship_type, destination, max_draught, last_seen_at, last_area
     FROM ships
-    WHERE last_seen_at <= datetime('now', '-60 minutes')
+    WHERE last_seen_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 minutes')
     AND NOT EXISTS (
       SELECT 1 FROM port_events
       WHERE port_events.mmsi = ships.mmsi
@@ -2340,27 +2388,29 @@ function checkAndLogDepartures() {
     )
     .all();
 
-  for (const ship of departed) {
-    const area = ship.last_area || '';
-    // Judge the visit that just closed while its positions are still in DB
-    // (readings are capped globally, so this evidence is only obtainable now).
-    const arrival = area ? lastArrivalBeforeStmt.get(ship.mmsi, area, ship.last_seen_at) : null;
-    const ev = visitStopEvidence(ship.mmsi, area, arrival?.ts || null, ship.last_seen_at);
-    insertDepartureStmt.run(
-      ship.mmsi,
-      ship.ship_name,
-      ship.last_seen_at,
-      ship.ship_type,
-      ship.destination,
-      ship.max_draught ?? null,
-      area,
-      ev.minSog,
-      ev.stopped
-    );
-  }
+  runTransaction(() => {
+    for (const ship of departed) {
+      const area = ship.last_area || '';
+      // Judge the visit that just closed while its positions are still in DB
+      // (readings are capped globally, so this evidence is only obtainable now).
+      const arrival = area ? lastArrivalBeforeStmt.get(ship.mmsi, area, ship.last_seen_at) : null;
+      const ev = visitStopEvidence(ship.mmsi, area, arrival?.ts || null, ship.last_seen_at);
+      insertDepartureStmt.run(
+        ship.mmsi,
+        ship.ship_name,
+        ship.last_seen_at,
+        ship.ship_type,
+        ship.destination,
+        ship.max_draught ?? null,
+        area,
+        ev.minSog,
+        ev.stopped
+      );
+    }
+  });
   // One per-minute summary line instead of one per ship (mirrors arrivals).
   if (departed.length) {
-    const list = departed.map((s) => s.ship_name || s.mmsi).join(', ');
+    const list = departed.slice(0, 20).map((s) => s.ship_name || s.mmsi).join(', ') + (departed.length > 20 ? ` +${departed.length - 20} altre` : '');
     appLog.info('PORTO', appLog.t('port.departures', { count: departed.length, list }), { navi: departed.length });
   }
   return departed.length;
@@ -2371,10 +2421,10 @@ function checkAndLogDepartures() {
 // (up to every few hours for moored AIS class A), so they need a wider
 // retention to stay visible after a stream restart instead of dropping to Past.
 const ACTIVE_PREDICATE = `(
-  last_seen_at > datetime('now', '-${ACTIVE_WINDOW_HOURS} hours')
+  last_seen_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${ACTIVE_WINDOW_HOURS} hours')
   OR (
     (last_sog < ${DB_SOG_FERMA} OR last_navigational_status IN ('1', '5'))
-    AND last_seen_at > datetime('now', '-${PORT_WINDOW_HOURS} hours')
+    AND last_seen_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${PORT_WINDOW_HOURS} hours')
   )
 )`;
 
@@ -2539,7 +2589,7 @@ function getRecentPositions(mmsi, minutes = 30) {
       `
     SELECT latitude AS lat, longitude AS lon, sog
     FROM readings
-    WHERE mmsi = ? AND received_at > datetime('now', ?)
+    WHERE mmsi = ? AND received_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
       AND latitude IS NOT NULL AND longitude IS NOT NULL AND source = 'ais'
     ORDER BY received_at DESC
     LIMIT 50
@@ -2561,7 +2611,7 @@ function getShipPositions(mmsi, hours = 168, limit = 2000) {
     SELECT received_at, lat, lon, sog, ns FROM (
       SELECT received_at, latitude AS lat, longitude AS lon, sog, navigational_status AS ns
       FROM readings
-      WHERE mmsi = ? AND received_at > datetime('now', ?)
+      WHERE mmsi = ? AND received_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
         AND latitude IS NOT NULL AND longitude IS NOT NULL AND source = 'ais'
       ORDER BY received_at DESC
       LIMIT ?
@@ -3293,30 +3343,25 @@ function getStats(area, areaKeys = null) {
     .get(...ap([])).n;
 
   const arrivalsWeek = db
-    .prepare(`SELECT COUNT(*) as n FROM port_events WHERE event_type = 'arrived' AND ts >= datetime('now', '-7 days') ${af}`)
+    .prepare(`SELECT COUNT(*) as n FROM port_events WHERE event_type = 'arrived' AND ts >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ${af}`)
     .get(...ap([])).n;
 
   const totalArrivals = db
     .prepare(`SELECT COUNT(*) as n FROM port_events WHERE event_type = 'arrived' ${af}`)
     .get(...ap([])).n;
 
+  // A stay = an arrival whose next event for the same ship is its departure.
   const avgStayHours = db
     .prepare(
-      `SELECT AVG((julianday(d.ts) - julianday(a.ts)) * 24) as avg
-       FROM port_events a
-       JOIN port_events d ON a.mmsi = d.mmsi
-         AND d.event_type = 'departed'
-         AND d.ts > a.ts
-         AND NOT EXISTS (
-           SELECT 1 FROM port_events x
-           WHERE x.mmsi = a.mmsi AND x.event_type = 'arrived'
-             AND x.ts > a.ts AND x.ts < d.ts
+      `SELECT AVG(h) AS avg FROM (
+         SELECT area, event_type, next_type, (julianday(next_ts) - julianday(ts)) * 24 AS h FROM (
+           SELECT area, event_type, ts,
+                  LEAD(event_type) OVER w AS next_type, LEAD(ts) OVER w AS next_ts
+           FROM port_events WINDOW w AS (PARTITION BY mmsi ORDER BY ts)
          )
-       WHERE a.event_type = 'arrived'
-         AND (julianday(d.ts) - julianday(a.ts)) * 24 BETWEEN 0.1 AND 72
-         ${areaKeyFilter('a.area', area, areaKeys).sql}`
+       ) WHERE event_type = 'arrived' AND next_type = 'departed' AND h BETWEEN 0.1 AND 72 ${af}`
     )
-    .get(...areaKeyFilter('a.area', area, areaKeys).params).avg;
+    .get(...f.params).avg;
 
   const byHour = db
     .prepare(
@@ -3344,7 +3389,7 @@ function getRecentShips(area, boxes = null) {
   return db
     .prepare(
       `SELECT * FROM ships
-       WHERE last_seen_at >= datetime('now', '-7 days') ${filter} ${geo}
+       WHERE last_seen_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ${filter} ${geo}
        ORDER BY last_seen_at DESC`
     )
     .all(...params);
@@ -3357,7 +3402,7 @@ function getDailyArrivals(area, areaKeys = null) {
       `SELECT date(ts) as day, COUNT(*) as n
        FROM port_events
        WHERE event_type = 'arrived'
-         AND ts >= datetime('now', '-30 days') ${f.sql}
+         AND ts >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days') ${f.sql}
        GROUP BY day
        ORDER BY day ASC`
     )
@@ -3372,8 +3417,8 @@ function getExpectedShips(keyword, boxes = null) {
       `
     SELECT * FROM ships
     WHERE destination LIKE ?
-      AND last_seen_at <= datetime('now', '-60 minutes')
-      AND last_seen_at >= datetime('now', '-48 hours')
+      AND last_seen_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 minutes')
+      AND last_seen_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-48 hours')
       ${geo}
     ORDER BY last_seen_at DESC
     LIMIT 50
@@ -3440,7 +3485,7 @@ function autoStopStaleFollows(hours) {
   const stale = db
     .prepare(
       `SELECT mmsi, ship_name FROM ships
-       WHERE followed = 1 AND last_seen_at < datetime('now', ?)`
+       WHERE followed = 1 AND last_seen_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)`
     )
     .all(`-${hours} hours`);
   if (stale.length) {
@@ -3690,6 +3735,8 @@ function pruneOrphans() {
     );
     counts.risk_history = run('DELETE FROM risk_history WHERE mmsi NOT IN (SELECT mmsi FROM ships)');
     counts.ship_scrape_cache = run('DELETE FROM ship_scrape_cache WHERE mmsi NOT IN (SELECT mmsi FROM ships)');
+    // The negative cache is only consulted for SCRAPE_NEG_CACHE_DAYS.
+    counts.ship_scrape_failures = run("DELETE FROM ship_scrape_failures WHERE failed_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')");
     counts.notifications = run(
       "DELETE FROM notifications WHERE (mmsi IS NOT NULL AND mmsi NOT IN (SELECT mmsi FROM ships)) OR (area IS NOT NULL AND area != '' AND area NOT IN (SELECT key FROM areas))"
     );

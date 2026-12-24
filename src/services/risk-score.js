@@ -388,7 +388,7 @@ function computeRiskScore(ship, lang) {
     // events are newest-first; compare each with the older neighbour
     const newer = events[i - 1];
     const older = events[i];
-    if (newer.draught != null && older.draught != null) {
+    if (newer.draught > 0 && older.draught > 0) { // 0 = not declared
       const deltaM = newer.draught - older.draught;
       if (deltaM > maxLoad) maxLoad = deltaM;
     }
@@ -602,7 +602,7 @@ function computeRiskScore(ship, lang) {
   // Cargo type + estimated load condition for the detail view (the cargo class
   // also fed the score above). Load state compares the latest declared draught
   // against the min/max ever observed for this MMSI — a laden/ballast estimate.
-  const draughts = events.map((e) => e.draught).filter((d) => d != null);
+  const draughts = events.map((e) => e.draught).filter((d) => d > 0);
   const loadState = loadStateOf(ship.max_draught, draughts);
 
   factors.sort((a, b) => b.points - a.points);
