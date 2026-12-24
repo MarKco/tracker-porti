@@ -3709,15 +3709,13 @@ function deleteAll(area) {
       // area column on risk_history/ship_scrape_cache, so they're left for the
       // daily pruneOrphans() sweep, which correctly keys off "ship no longer in
       // `ships`" instead (true here, since the ships row was just deleted above).
-      const purge = (ids) => {
-        const stmts = [
-          db.prepare("DELETE FROM readings WHERE mmsi = ? AND (area = '' OR area NOT IN (SELECT key FROM areas))"),
-          db.prepare("DELETE FROM port_events WHERE mmsi = ? AND (area = '' OR area NOT IN (SELECT key FROM areas))"),
-          db.prepare('DELETE FROM moorings WHERE mmsi = ? AND area NOT IN (SELECT key FROM areas)'),
-        ];
-        for (const m of ids) for (const s of stmts) s.run(m);
-      };
-      purge(mmsis);
+      // One statement per table over the whole list. One per ship (3 x 7,500 on a big
+      // area, 'moorings' having no index on mmsi alone) froze the live site for two
+      // minutes the first time a large area was deleted.
+      const ids = JSON.stringify(mmsis);
+      db.prepare("DELETE FROM readings WHERE mmsi IN (SELECT value FROM json_each(?)) AND (area = '' OR area NOT IN (SELECT key FROM areas))").run(ids);
+      db.prepare("DELETE FROM port_events WHERE mmsi IN (SELECT value FROM json_each(?)) AND (area = '' OR area NOT IN (SELECT key FROM areas))").run(ids);
+      db.prepare('DELETE FROM moorings WHERE mmsi IN (SELECT value FROM json_each(?)) AND area NOT IN (SELECT key FROM areas)').run(ids);
     }
     // Surviving notifications in other areas may reference the dead area as their
     // origin (from_area on an area_change). De-reference rather than delete them.
