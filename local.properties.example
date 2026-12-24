@@ -58,6 +58,27 @@ GLOBAL_FISHING_WATCH_TOKEN=
 # each user's own language; per-category toggles live in the Settings UI.
 TELEGRAM_BOT_TOKEN=
 
+# Chat that receives operator alerts (empty start, failed restore). Needs the bot
+# token above. Set here because linked chats live in the database — if that is lost,
+# so are they. Get the id by writing to @userinfobot.
+TELEGRAM_ALERT_CHAT_ID=
+
+# ── External backup copy (S3-compatible) ─────────────────────────────────────
+# REQUIRED on hosts with an ephemeral disk (DigitalOcean App Platform), where the
+# database and data/backups are wiped together. Off until endpoint, bucket, key and
+# secret are all set. Private bucket, key restricted to that bucket. Step by step for
+# Backblaze B2 / Cloudflare R2: docs/technical, "External backup copy".
+BACKUP_S3_ENDPOINT=
+BACKUP_S3_REGION=
+BACKUP_S3_BUCKET=
+BACKUP_S3_KEY=
+BACKUP_S3_SECRET=
+# Use a different prefix for each installation sharing a bucket.
+BACKUP_S3_PREFIX=tracker-porti
+# Overall ceiling in GB, and minutes between backups (= most that can be lost).
+BACKUP_S3_MAX_GB=5
+BACKUP_S3_INTERVAL_MIN=60
+
 # ── Authentication (multi-user) ──────────────────────────────────────────────
 # The app is gated by a session login. Users register (name, surname, email,
 # password) and must be approved by an administrator before they can sign in.

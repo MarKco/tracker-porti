@@ -252,7 +252,7 @@ Contiene soglie e parametri (finestre temporali, raggi, retention, banchine, pes
 | `FALLBACK_CIRCUIT_TRIP_COUNT` | Fallimenti 403/429 (su navi distinte) che sospendono una sorgente | `5` |
 | `FALLBACK_CIRCUIT_TRIP_WINDOW_MIN` | Finestra temporale entro cui contare quei fallimenti | `10` |
 | `FALLBACK_CIRCUIT_COOLDOWN_MIN` | Minuti di sospensione di una sorgente dopo un sospetto blocco | `30` |
-| `MAX_READINGS_PER_TYPE` | Numero massimo di letture conservate per tipo di messaggio | `10000` |
+| `MAX_READINGS_PER_TYPE` | Numero massimo di letture conservate per tipo di messaggio | `100000` |
 | `BERTH_CLUSTER_EPS_M` | Raggio di clustering attracchi → banchine (metri) | `80` |
 | `BERTH_MIN_PTS` | Attracchi minimi vicini per formare una banchina | `3` |
 | `BERTH_MIN_MOORINGS` | Attracchi minimi prima di caratterizzare una banchina | `10` |
@@ -302,7 +302,11 @@ Da **⚙ Impostazioni → Backup** (visibile solo agli amministratori) **scarich
 
 - Il **ripristino** di un database sostituisce **tutti** i dati attuali (irreversibile): scarica un backup prima. Dopo il ripristino i dati vengono riassegnati all'area corretta in base alle coordinate. Il ripristino **non** rilancia lo scraping VesselFinder/MarineTraffic (i dati sono già nel DB ripristinato).
 - I dati della **Mappa delle zone coperte** stanno in un **database separato**, esportabile/importabile a parte e comunque incluso nel backup completo.
-- **Auto-ripristino dopo un deploy:** il database viene cancellato quando si aggiorna l'applicazione. Se all'avvio il DB **non esiste** e sono presenti degli **auto-backup** (cartella `data/backups/`), l'app ripristina automaticamente l'ultimo backup. Richiede che la cartella dei backup sopravviva al deploy. Non scatta se il DB esiste ma è stato solo svuotato con "Cancella dati". Disattivabile con `AUTO_RESTORE_ON_DEPLOY=false` in `app.config.properties`.
+- **Backup automatici:** ogni 2 ore e allo spegnimento. Restano gli ultimi 5, uno al giorno per una settimana, gli ultimi 5 manuali e l'ultimo backup "pieno" se quelli successivi si rimpiccioliscono di colpo. Un database vuoto non viene mai salvato in automatico, e prima di ogni ripristino viene salvata una copia dei dati attuali.
+- **Auto-ripristino all'avvio:** se il database non esiste, o è rimasto vuoto per un ripristino interrotto, l'app recupera il backup più recente che contiene dati. Un'area svuotata con "Cancella dati" non viene ripristinata. Se un'area è condivisa con altri utenti, solo un amministratore può cancellarne i dati.
+- **Dove stanno i backup:** sul disco del server, nella cartella `data/backups/`, accanto al database. Su **DigitalOcean App Platform** quel disco non è permanente: ogni aggiornamento o riavvio del container cancella **sia** il database **sia** i backup. Lì attiva la **copia esterna** su uno spazio S3 compatibile, per esempio Backblaze B2 (10 GB gratuiti): l'app vi salva una copia ogni ora e la recupera da sola quando riparte vuota. Le variabili `BACKUP_S3_…` e i passi per creare lo spazio sono nella documentazione tecnica, sezione «Copia esterna dei backup».
+- **Prima di un aggiornamento** premi **💾 Salva ora** e attendi un minuto: altrimenti si può perdere fino a un'ora di dati.
+- **Se i dati spariscono:** conserva il file `data/lifecycle.log` e i log del server con la scritta `[LIFECYCLE]`: dicono come si è fermata l'app e che cosa ha trovato al riavvio.
 
 ---
 

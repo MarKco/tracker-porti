@@ -22,7 +22,7 @@ const userPrefs = require('./user-prefs');
 const appLog = require('./app-log');
 const staticMap = require('./static-map');
 const { flagEmoji, shipTypeLabel } = require('./vessel-format');
-const { TELEGRAM_BOT_TOKEN } = require('../config');
+const { TELEGRAM_BOT_TOKEN, TELEGRAM_ALERT_CHAT_ID } = require('../config');
 
 const POLL_TIMEOUT_S = 50; // getUpdates long-poll window
 const HTTP_TIMEOUT_MS = (POLL_TIMEOUT_S + 15) * 1000; // must outlast the long poll
@@ -545,6 +545,20 @@ function broadcastAdminAlert(kind, phase, params) {
   }
 }
 
+/** Operator alert to the chat set in TELEGRAM_ALERT_CHAT_ID. Unlike everything
+ *  above it needs nothing from the database, so it works when that is what was
+ *  lost. Awaitable, never rejects. */
+async function sendAdminAlert(text) {
+  if (!isConfigured() || !TELEGRAM_ALERT_CHAT_ID) return false;
+  try {
+    await call('sendMessage', { chat_id: TELEGRAM_ALERT_CHAT_ID, text: `🚨 Tracker Porti\n${text}` });
+    return true;
+  } catch (e) {
+    onTelegramSendError(e);
+    return false;
+  }
+}
+
 // ── Linking flow ─────────────────────────────────────────────────────────────
 /** Generate (and persist) a fresh one-time link code for a user. Returns the
  *  code and the t.me deep link if the bot username is known. */
@@ -736,4 +750,5 @@ module.exports = {
   notifyGroupActivity,
   broadcastOutage,
   broadcastAdminAlert,
+  sendAdminAlert,
 };

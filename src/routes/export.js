@@ -13,9 +13,11 @@ const berths = require('../services/berths');
 const stream = require('../services/ais-stream');
 const appLog = require('../services/app-log');
 const lifecycle = require('../lib/lifecycle');
-const { state, areaForPoint, exportAreas, bboxSignature, BACKUP_INTERVAL_MIN, MAX_UPLOAD_MB, syncAreasWithDb,
+const { state, areaForPoint, exportAreas, bboxSignature, BACKUP_INTERVAL_MIN, BACKUP_S3, MAX_UPLOAD_MB, syncAreasWithDb,
   DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, SESSION_TTL_DAYS } = require('../config');
 const { flattenObject, csvEscape } = require('../lib/csv');
+const { selectToKeep } = require('../lib/retention');
+const offsite = require('../services/offsite-backup');
 const { streamUploadToFile } = require('../lib/upload-stream');
 const { importAreasAndStart } = require('./areas');
 const { exportSettings, applyImportedSettings } = require('./settings');
@@ -38,7 +40,8 @@ const DAILY_BACKUP_DAYS = 7; // plus one automatic per day for this many days
 // Ceiling for the whole folder: on DigitalOcean App Platform a container that fills
 // its few GiB of disk is destroyed, database included.
 const BACKUPS_MAX_BYTES = 512 * 1024 * 1024;
-const BACKUP_INTERVAL_MS = BACKUP_INTERVAL_MIN * 60 * 1000;
+// With an external copy the interval is also the most that can be lost with the disk.
+const BACKUP_INTERVAL_MS = (offsite.isEnabled() ? Math.min(BACKUP_INTERVAL_MIN, BACKUP_S3.intervalMin) : BACKUP_INTERVAL_MIN) * 60 * 1000;
 const UPLOAD_LIMIT_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -263,35 +266,11 @@ function listSavedBackups() {
   }
 }
 
-// Rotation. Keeping only the newest MAX_BACKUPS meant that after a data loss the
-// periodic backups of the emptied database evicted every good one within hours
-// (minutes, in a crash loop), before anyone could notice. So on top of those:
-//   - manual backups rotate on their own, automatic ones never evict them;
-//   - one automatic backup per day survives for DAILY_BACKUP_DAYS;
-//   - the newest backup at least half as big as the biggest one always survives,
-//     however old: if they suddenly shrink, the last full one stays.
 function pruneOldBackups() {
-  const files = listSavedBackups(); // newest first
-  const isManual = (f) => f.filename.startsWith('tracker-porti-manual');
-  const autos = files.filter((f) => !isManual(f));
-  const keep = new Set([...autos.slice(0, MAX_BACKUPS), ...files.filter(isManual).slice(0, MAX_BACKUPS)]);
-  const days = new Set();
-  const since = Date.now() - DAILY_BACKUP_DAYS * 24 * 60 * 60 * 1000;
-  for (const f of autos) {
-    const day = new Date(f.mtime).toISOString().slice(0, 10);
-    if (f.mtime >= since && !days.has(day)) { days.add(day); keep.add(f); }
-  }
-  const biggest = Math.max(0, ...files.map((f) => f.size));
-  const lastFull = files.find((f) => f.size >= biggest / 2);
-  if (lastFull) keep.add(lastFull);
-  let bytes = 0;
+  const files = listSavedBackups();
+  const keep = selectToKeep(files, { newest: MAX_BACKUPS, days: DAILY_BACKUP_DAYS, maxBytes: BACKUPS_MAX_BYTES });
   for (const f of files) {
-    // Over the ceiling the oldest go first, never the newest nor the last full one.
-    const essential = f === files[0] || f === lastFull;
-    if (keep.has(f) && (essential || bytes + f.size <= BACKUPS_MAX_BYTES)) {
-      bytes += f.size;
-      continue;
-    }
+    if (keep.has(f)) continue;
     try { fs.unlinkSync(path.join(BACKUP_DIR, f.filename)); } catch { /* ignore */ }
   }
 }
@@ -351,6 +330,7 @@ function createAndSaveBundle(label = 'auto') {
     lifecycle.record('db_file_replaced', { path: db.DB_PATH });
     appLog.error('DB', `Il file del database è stato cancellato o sostituito dall'esterno mentre l'app girava (${db.DB_PATH}): i dati attuali sono salvi solo nel backup ${filename}`);
   }
+  offsite.upload(filePath); // in the background; failures are logged there
   return { filename, mtime: mtimeMs, size };
 }
 
@@ -420,6 +400,61 @@ function restoreDbFromLatestBackup() {
     else if (r) return r;
   }
   throw new Error(`nessun backup ripristinabile tra ${backups.length}: ${errors.join(' | ')}`);
+}
+
+/**
+ * Boot restore: local backups first, then the external copy. Returns
+ *   { outcome: 'restored', filename, source }   data is back
+ *   { outcome: 'none' }                         no backup anywhere: first install, or
+ *                                               a wiped disk without external copy
+ *   { outcome: 'failed', error }                backups exist, none could be used
+ *   { outcome: 'unreachable', error }           can't tell what the storage holds
+ */
+async function restoreAtBoot() {
+  let error = null;
+  try {
+    const r = restoreDbFromLatestBackup();
+    // An empty local backup is no reason to ignore the external copy.
+    if (r && (!offsite.isEnabled() || !db.isEmptyContent(db.contentStats()))) return { outcome: 'restored', source: 'locale', ...r };
+  } catch (e) {
+    error = e.message;
+  }
+  if (!offsite.isEnabled()) return error ? { outcome: 'failed', error } : { outcome: 'none' };
+
+  let remote = null;
+  for (let attempt = 1; !remote; attempt++) {
+    try {
+      remote = await offsite.list();
+    } catch (e) {
+      lifecycle.record('offsite_list_failed', { attempt, error: e.message });
+      if (attempt === 5) return { outcome: 'unreachable', error: e.message };
+      await new Promise((r) => setTimeout(r, attempt * 5000));
+    }
+  }
+  const errors = [];
+  for (const f of remote) {
+    let name;
+    try {
+      name = await offsite.download(f, BACKUP_DIR);
+    } catch (e) {
+      errors.push(`${f.filename}: ${e.message}`);
+      continue;
+    }
+    const r = tryRestore(name, false, errors);
+    if (r && r !== 'empty') {
+      // The disk was wiped, so the settings kept in local.properties went too.
+      try {
+        const { payload } = readBundleHead(path.join(BACKUP_DIR, name));
+        if (payload.settings) applyImportedSettings(payload.settings);
+      } catch (e) {
+        appLog.warn('RESTORE', `Impostazioni non ripristinate: ${e.message}`);
+      }
+      return { outcome: 'restored', source: 'copia esterna', ...r };
+    }
+    fs.rmSync(path.join(BACKUP_DIR, name), { force: true });
+  }
+  if (errors.length || error) return { outcome: 'failed', error: [error, ...errors].filter(Boolean).join(' | ') };
+  return { outcome: 'none' };
 }
 
 // Returns the restore result, 'empty' when skipped for holding no data, or null on
@@ -657,6 +692,7 @@ router.post('/restore', async (req, res) => {
   try {
     backupBeforeRestore();
     const counts = db.restoreFrom(tmp);
+    offsite.unblock();
     lifecycle.record('manual_restore', { from: 'upload .db', by: req.realUser.id, counts });
     // Righe importate da un DB pre-multi-area arrivano con area='' (default
     // colonna). Assegna l'area per coordinate (fallback area corrente) e
@@ -736,6 +772,7 @@ router.post('/bundle/import', async (req, res) => {
     extractBundleDb(tmpBundle, head, tmpDb);
     backupBeforeRestore();
     const counts = db.restoreFrom(tmpDb);
+    offsite.unblock();
     lifecycle.record('manual_restore', { from: 'upload bundle', by: req.realUser.id, counts });
     const heatmapCells = restoreBundleHeatmap(tmpBundle, head); // v3 only; null otherwise
 
@@ -783,7 +820,7 @@ router.post('/bundle/import', async (req, res) => {
 
 // List saved backups.
 router.get('/backups', (req, res) => {
-  res.json({ backups: listSavedBackups() });
+  res.json({ backups: listSavedBackups(), offsite: offsite.getStatus() });
 });
 
 // Manually trigger a bundle save to disk.
@@ -843,7 +880,8 @@ router.post('/backups/:filename/restore', express.json({ limit: '10kb' }), async
       heatmapCells = restoreBundleHeatmap(filePath, head); // heatmap rides with the db part
       backupBeforeRestore(); // last: its rotation may delete `filename` itself
       counts = db.restoreFrom(tmp);
-      lifecycle.record('manual_restore', { from: filename, by: req.realUser.id, counts });
+      offsite.unblock();
+    lifecycle.record('manual_restore', { from: filename, by: req.realUser.id, counts });
     }
 
     if (parts.includes('areas') && payload.areas) {
@@ -883,4 +921,4 @@ module.exports = router;
 module.exports.startAutoBackup = startAutoBackup;
 module.exports.autoBackup = autoBackup;
 module.exports.listSavedBackups = listSavedBackups;
-module.exports.restoreDbFromLatestBackup = restoreDbFromLatestBackup;
+module.exports.restoreAtBoot = restoreAtBoot;

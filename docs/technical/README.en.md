@@ -779,7 +779,7 @@ A rendezvous on the open sea — two distinct vessels lingering side by side off
 
 Discovery of ships linking two monitored areas, including never-followed ones: `public/js/transits.js` (view `#transits`, opened from the button in **Followed ships**), route `src/routes/transits.js`, engine `db.getAreaTransits(areaA, areaB, sinceIso)`.
 
-**Why port events and not positions.** `readings` has a global per-message-type cap (`MAX_READINGS_PER_TYPE`, default 10,000) and is pruned continuously: it covers days, not months. `port_events`, on the other hand, has **no time-based retention** — it is the only long history available, so counts and legs are rebuilt from it.
+**Why port events and not positions.** `readings` has a global per-message-type cap (`MAX_READINGS_PER_TYPE`, default 100,000) and is pruned continuously: it covers days, not months. `port_events`, on the other hand, has **no time-based retention** — it is the only long history available, so counts and legs are rebuilt from it.
 
 **Visit** = an `arrived` plus the first following `departed` in the same area (or still open, if the ship is there now).
 
@@ -926,17 +926,73 @@ From the **⚙ Settings** modal:
 
 - **Export / Import coverage data** → the separate [Coverage-map database](#-coverage-map-ais-coverage) (`data/db/heatmap_data.db`) has its **own** export/import in the same tab (`GET /api/heatmap/export` / `POST /api/heatmap/import`, **replace** semantics), since it is **not** part of the main DB.
 
-The server also writes a full **auto-backup** bundle (database + areas + settings) at a regular interval (default **every 2 hours**, configurable via `BACKUP_INTERVAL_MIN` in `app.config.properties`) to `data/backups/` (last 5 kept), plus on-demand from the Backup/Restore tab. The bundle now also **embeds** the separate coverage-map database (**v3** format `TPB3`: header + main DB + heatmap DB, both length-prefixed and streamed); older **v1/v2** bundles still restore (no heatmap section).
+The server also writes a full **auto-backup** bundle (database + areas + settings) at a regular interval (default **every 2 hours**, configurable via `BACKUP_INTERVAL_MIN` in `app.config.properties`) to `data/backups/`, plus one 30 seconds after startup and one at **shutdown** (SIGTERM/SIGINT), these two only if the newest is more than 10 minutes old, and on demand from the Backup/Restore tab. The bundle also **embeds** the separate coverage-map database (**v3** format `TPB3`: header + main DB + heatmap DB, both length-prefixed and streamed); older **v1/v2** bundles still restore (no heatmap section).
+
+**Rotation.** Kept: the last 5 automatic ones, one per day for 7 days, the last 5 manual ones (never evicted by automatic ones) and, whatever its age, the newest one at least half as big as the largest: if backups suddenly shrink, the last "full" one stays. The folder never exceeds 512 MB: beyond that the oldest go. An **empty database is never saved** automatically. Files are written aside and renamed only once complete. A copy of the current data is saved before every restore from the UI.
 
 > ℹ️ **Database location.** The SQLite databases (`ais_data.db` + `heatmap_data.db`) now live under `data/db/`. Older versions kept them at the **project root**; on the first start of the new version they are **auto-relocated** into `data/db/` (including the `-wal`/`-shm` sidecars). Bundles store **DB content, not file paths**, so export/import between an old-layout and a new-layout version works regardless.
 
 #### Auto-restore after a deploy
 
-`ais_data.db` is gitignored: a deploy that recreates the app folder **wipes it**. At startup, if the database file **does not exist** (just re-created empty) and `data/backups/` holds at least one auto-backup, the server **automatically restores the most recent backup** — the database only (areas in `bounding-boxes.json` and settings in `local.properties` are files that survive a deploy, so they are left untouched). See the log `[RESTORE] DB assente dopo il deploy → ripristinato l'ultimo backup …`.
+`ais_data.db` is gitignored: a deploy that recreates the app folder **wipes it**. At startup the server **automatically restores** the database (not the areas and settings kept in files) from `data/backups/` in two cases:
 
-- Triggers **only** when the `.db` file was absent at startup: an existing-but-empty DB (e.g. after **🗑 Clear data** + restart) is **not** restored, so intentionally deleted data is never resurrected.
-- Disable with `AUTO_RESTORE_ON_DEPLOY=false` in `app.config.properties`.
-- **Important**: for this to work, `data/backups/` must **survive the deploy** (e.g. on a persistent volume / outside the replaced directory). See [Deploy on a Linux server](#-deploy-on-a-linux-server-vps).
+- the database file **does not exist**;
+- it exists but is **empty**, and no startup ever got past the restore check (`restore_checked` key in `meta`): the sign of a restore cut short by a forced stop, which used to be mistaken for a valid database.
+
+It picks the newest backup that is **intact and holds data**: truncated, corrupt or empty ones are skipped. If none can be restored, the next startup tries again. An area emptied with **🗑 Clear data** is never "resurrected". The mechanism does not tell a deploy from a restart: only the state of the files matters. Disable with `AUTO_RESTORE_ON_DEPLOY=false`.
+
+> ⚠️ **On its own this does not cover DigitalOcean App Platform.** The database **and** `data/backups/` sit on the same local disk, which is ephemeral there: [every container replacement](https://docs.digitalocean.com/products/app-platform/details/limits/) (deploy, maintenance, full disk) deletes **both** and the app starts empty. You need the external copy described below, or a server with a persistent disk ([Deploy on a Linux server](#-deploy-on-a-linux-server-vps)).
+
+#### External backup copy (S3-compatible storage)
+
+Off until the four required variables are set, from the environment or in `local.properties`. Code: [`src/services/offsite-backup.js`](../../src/services/offsite-backup.js).
+
+| Variable | Value |
+| --- | --- |
+| `BACKUP_S3_ENDPOINT` | Required. E.g. `https://s3.eu-central-003.backblazeb2.com` |
+| `BACKUP_S3_BUCKET` | Required. Bucket name |
+| `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | Required. Key and secret |
+| `BACKUP_S3_REGION` | Region, e.g. `eu-central-003`; `auto` for Cloudflare R2. Default `us-east-1` |
+| `BACKUP_S3_PREFIX` | Folder in the bucket (default `tracker-porti`). **Different for each installation** |
+| `BACKUP_S3_MAX_GB` | Overall ceiling in GB (default `5`) |
+| `BACKUP_S3_INTERVAL_MIN` | Minutes between backups (default `60`, minimum `10`) |
+| `TELEGRAM_ALERT_CHAT_ID` | Optional, with `TELEGRAM_BOT_TOKEN`: chat that receives alerts about an empty start, a failed restore, copies that keep failing, a sharp drop in data |
+
+- **When it copies:** at every automatic or manual backup and at shutdown (SIGTERM). The file is compressed and sent as a stream, never held in memory.
+- **When it restores:** at startup, before accepting requests, if the database is missing and there is no usable local backup. It uses the newest copy that is intact and holds data, and also brings back the settings changed from the UI.
+- **How much can be lost:** at most one interval (60 minutes) if the container goes without warning. **Also on a deploy**: the new instance starts and restores while the old one is still running, so it doesn't see the latter's final copy. Before a deploy press **💾 Save now** and wait a minute.
+- **Retention:** the last 8, one per day for 14 days, the last 8 manual ones and the last "full" one, within the ceiling. The count includes Backblaze's hidden versions, which the app really deletes. If a backup doesn't fit, it isn't uploaded and **nothing is deleted**.
+- **Never an empty copy over a good one:** each copy has its own name and is never overwritten; an empty database is not uploaded; if the app started empty because the copies were unreadable, automatic uploads stay blocked until an administrator restores or saves a backup by hand.
+- **Storage unreachable with an empty disk:** after 5 attempts the app **stops** instead of starting empty. During a deploy this makes it fail, and the old instance stays online.
+
+> 🔒 Backups contain email addresses, password hashes and sessions: the bucket must be **private**.
+
+**Backblaze B2** (10 GB free, free API calls, free downloads up to 3 times the storage used):
+
+1. Create an account on backblaze.com and open **B2 Cloud Storage → Buckets → Create a Bucket**.
+2. Unique name, **Files in Bucket are: Private**, default encryption on. Copy the **Endpoint** field (e.g. `s3.eu-central-003.backblazeb2.com`): it goes in `BACKUP_S3_ENDPOINT` preceded by `https://`; the middle part (`eu-central-003`) is the region.
+3. **Application Keys → Add a New Application Key**: under *Allow access to Bucket(s)* choose **that bucket only**, access type **Read and Write**. Don't use the master key.
+4. Copy `keyID` (`BACKUP_S3_KEY`) and `applicationKey` (`BACKUP_S3_SECRET`) right away: the latter is shown only once.
+5. Under **Caps & Alerts** set a zero spending cap, as a safety net.
+
+**Cloudflare R2** (10 GB free, free egress; requires enabling R2 on the account): create a bucket (private by default), then **Manage API Tokens → Object Read & Write** restricted to that bucket. Endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, region `auto`.
+
+On App Platform variables go in **Settings → component → Environment Variables**, encrypting key and secret (**Encrypt**).
+
+#### Database journal (`data/lifecycle.log`)
+
+One JSON line per event that can explain a data loss, also written to the console with the `[LIFECYCLE]` prefix (on App Platform: *Runtime Logs*). Each line carries host, pid, uptime in minutes and memory. Values are in Italian, like the rest of the server log.
+
+| Event | Meaning |
+| --- | --- |
+| `boot` | Startup: whether the DB file was there, its contents, backups found and `previousEnd`. `regolare` = clean shutdown; `interrotto dopo…` = process killed (memory, crash, health check); `nessuna traccia` = first install **or a wiped disk** |
+| `auto_restore`, `auto_restore_failed`, `restore_skipped_empty`, `restore_failed` | Outcome of the automatic restore |
+| `backup`, `backup_skipped`, `backup_failed` | Automatic backups, with the number of ships, events and users |
+| `manual_restore`, `area_data_deleted` | Operations requested by users |
+| `orphan_sweep_refused` | The orphan sweep would have deleted more than half the ships: cancelled |
+| `db_file_replaced` | The DB file was deleted or replaced from outside while running |
+| `data_loss_suspected` | At startup there is less than half the data of the previous run |
+| `shutdown`, `boot_failed`, `listen_failed` | Clean stop, failed startup, port in use |
 - The auto-restore also **rehydrates the heatmap DB** (`data/db/heatmap_data.db`) from the latest bundle's embedded coverage section, when present.
 
 ---
@@ -1080,7 +1136,7 @@ cd /opt/tracker-porti
 npm install --omit=dev
 ```
 
-> **Persistence across deploys**: `ais_data.db` is gitignored and is re-created empty on every deploy that replaces the folder. If you keep the `data/backups/` folder across deploys (don't overwrite it — e.g. on a persistent volume, or exclude it from `rsync --delete`), the app **automatically restores the most recent auto-backup** at startup (see [Auto-restore after a deploy](#auto-restore-after-a-deploy)). Alternatively, preserve `ais_data.db` directly.
+> **Persistence across deploys**: `ais_data.db` is gitignored and is re-created empty on every deploy that replaces the folder. On **App Platform** nothing survives: you need the [external copy](#external-backup-copy-s3-compatible-storage). On your own server, if you keep the `data/backups/` folder across deploys (don't overwrite it — e.g. on a persistent volume, or exclude it from `rsync --delete`), the app **automatically restores the most recent auto-backup** at startup (see [Auto-restore after a deploy](#auto-restore-after-a-deploy)). Alternatively, preserve `ais_data.db` directly.
 
 ### Starting with PM2 (persistent process)
 

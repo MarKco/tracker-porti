@@ -20,16 +20,16 @@ const MESSAGES = {
   // ── Server / restore / maintenance ──
   'server.started': { it: (p) => `Server avviato su ${p.url}`, en: (p) => `Server started at ${p.url}` },
   'restore.deploy_restored': {
-    it: (p) => `DB assente dopo il deploy → ripristinato l'ultimo backup ${p.filename}`,
-    en: (p) => `Database missing after deploy → restored latest backup ${p.filename}`,
+    it: (p) => `Database assente → ripristinato il backup ${p.filename}`,
+    en: (p) => `Database missing → restored backup ${p.filename}`,
   },
   'restore.deploy_empty': {
-    it: 'DB assente e nessun backup disponibile: avvio con database vuoto',
-    en: 'Database missing and no backup available: starting with an empty database',
+    it: 'ATTENZIONE: database assente e nessun backup disponibile, avvio con database VUOTO',
+    en: 'WARNING: database missing and no backup available, starting with an EMPTY database',
   },
   'restore.deploy_failed': {
-    it: (p) => `Auto-ripristino fallito, avvio con DB vuoto: ${p.error}`,
-    en: (p) => `Auto-restore failed, starting with empty database: ${p.error}`,
+    it: (p) => `Auto-ripristino fallito: ${p.error}`,
+    en: (p) => `Auto-restore failed: ${p.error}`,
   },
   'restore.db_from_upload': { it: 'Database ripristinato da file caricato', en: 'Database restored from uploaded file' },
   'restore.db_failed': { it: (p) => `Ripristino database fallito: ${p.error}`, en: (p) => `Database restore failed: ${p.error}` },

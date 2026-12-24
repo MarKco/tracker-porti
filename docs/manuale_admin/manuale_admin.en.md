@@ -252,7 +252,7 @@ Contains thresholds and parameters (time windows, radii, retention, berths, scor
 | `FALLBACK_CIRCUIT_TRIP_COUNT` | 403/429 failures (across distinct ships) that pause a source | `5` |
 | `FALLBACK_CIRCUIT_TRIP_WINDOW_MIN` | Time window for counting those failures | `10` |
 | `FALLBACK_CIRCUIT_COOLDOWN_MIN` | Minutes a source stays paused after a suspected block | `30` |
-| `MAX_READINGS_PER_TYPE` | Maximum readings kept per message type | `10000` |
+| `MAX_READINGS_PER_TYPE` | Maximum readings kept per message type | `100000` |
 | `BERTH_CLUSTER_EPS_M` | Mooring-to-berth clustering radius (meters) | `80` |
 | `BERTH_MIN_PTS` | Minimum nearby moorings to form a berth | `3` |
 | `BERTH_MIN_MOORINGS` | Minimum moorings before characterizing a berth | `10` |
@@ -302,7 +302,11 @@ From **⚙ Settings → Backup** (visible only to administrators) you **download
 
 - **Restoring** a database replaces **all** current data (irreversible): download a backup first. After restoring, data is reassigned to the correct area based on coordinates. Restoring **does not** re-trigger VesselFinder/MarineTraffic scraping (the data is already in the restored DB).
 - **Coverage map** data lives in a **separate database**, exportable/importable on its own and still included in the full backup.
-- **Auto-restore after a deploy:** the database is wiped whenever the application is updated. If, at startup, the DB **doesn't exist** and there are **auto-backups** present (`data/backups/` folder), the app automatically restores the latest backup. Requires the backups folder to survive the deploy. Doesn't trigger if the DB exists but was simply emptied with "Clear data". Can be disabled with `AUTO_RESTORE_ON_DEPLOY=false` in `app.config.properties`.
+- **Automatic backups:** every 2 hours and at shutdown. The last 5 are kept, plus one per day for a week, the last 5 manual ones and the last "full" backup if later ones suddenly shrink. An empty database is never saved automatically, and a copy of the current data is saved before every restore.
+- **Auto-restore at startup:** if the database doesn't exist, or was left empty by an interrupted restore, the app recovers the newest backup that contains data. An area emptied with "Clear data" is not restored. If an area is shared with other users, only an administrator can clear its data.
+- **Where backups live:** on the server's disk, in the `data/backups/` folder, next to the database. On **DigitalOcean App Platform** that disk is not permanent: every update or restart of the container deletes **both** the database and the backups. There, enable the **external copy** on an S3-compatible storage, for example Backblaze B2 (10 GB free): the app saves a copy every hour and recovers it by itself when it starts empty. The `BACKUP_S3_…` variables and the steps to create the storage are in the technical documentation, section "External backup copy".
+- **Before an update** press **💾 Save now** and wait a minute: otherwise up to an hour of data can be lost.
+- **If data disappears:** keep the `data/lifecycle.log` file and the server log lines marked `[LIFECYCLE]`: they tell how the app stopped and what it found when it restarted.
 
 ---
 

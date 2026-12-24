@@ -830,7 +830,7 @@ Il box di follow stretto da 0.5° è **centrato sull'ultima posizione nota**: se
 
 Scoperta di navi che collegano due aree monitorate, anche mai seguite: `public/js/transits.js` (vista `#transits`, aperta dal bottone in **Navi seguite**), rotta `src/routes/transits.js`, motore `db.getAreaTransits(areaA, areaB, sinceIso)`.
 
-**Perché sugli eventi porto e non sulle posizioni.** `readings` ha un tetto globale per tipo messaggio (`MAX_READINGS_PER_TYPE`, default 10.000) e viene potato di continuo: copre giorni, non mesi. `port_events` invece **non ha retention temporale** — è l'unico storico lungo disponibile, quindi conteggi e tragitti si ricostruiscono da lì.
+**Perché sugli eventi porto e non sulle posizioni.** `readings` ha un tetto globale per tipo messaggio (`MAX_READINGS_PER_TYPE`, default 100.000) e viene potato di continuo: copre giorni, non mesi. `port_events` invece **non ha retention temporale** — è l'unico storico lungo disponibile, quindi conteggi e tragitti si ricostruiscono da lì.
 
 **Visita** = un `arrived` più il primo `departed` successivo nella stessa area (o ancora aperta, se la nave è lì adesso).
 
@@ -978,7 +978,9 @@ Dal modal **⚙ Impostazioni**, tab **Backup/Ripristino**:
 
 #### Auto-backup locale (nuovo)
 
-Il server crea automaticamente un backup "bundle" completo (database + aree + impostazioni) a intervalli regolari (default **ogni 2 ore**, configurabile con `BACKUP_INTERVAL_MIN` in `app.config.properties`) nella cartella `data/backups/`. Vengono conservati gli **ultimi 5 backup**; i più vecchi vengono cancellati automaticamente. Il primo backup parte 30 secondi dopo l'avvio del server.
+Il server crea automaticamente un backup "bundle" completo (database + aree + impostazioni) a intervalli regolari (default **ogni 2 ore**, configurabile con `BACKUP_INTERVAL_MIN` in `app.config.properties`) nella cartella `data/backups/`, più uno 30 secondi dopo l'avvio e uno allo **spegnimento** (SIGTERM/SIGINT), questi ultimi solo se il più recente ha più di 10 minuti.
+
+**Rotazione.** Restano gli ultimi 5 automatici, uno al giorno per 7 giorni, gli ultimi 5 manuali (che gli automatici non cancellano mai) e, qualunque età abbia, il più recente grande almeno metà del maggiore: se i backup si rimpiccioliscono di colpo, l'ultimo "pieno" resta. La cartella non supera 512 MB: oltre, si eliminano i più vecchi. Un database **vuoto non viene mai salvato** in automatico. I file sono scritti a parte e rinominati solo a scrittura completa. Prima di ogni ripristino dall'interfaccia viene salvata una copia dei dati attuali.
 
 - **💾 Salva ora** → crea immediatamente un backup manuale (stesso formato dei backup automatici).
 - **Lista backup** → mostra i backup salvati con data, dimensione e tipo (Auto/Manuale). Per ciascuno:
@@ -995,13 +997,65 @@ I backup automatici si trovano in `data/backups/tracker-porti-autobackup-<timest
 
 #### Auto-ripristino dopo un deploy
 
-Il database `ais_data.db` è gitignored: un deploy che ricrea la cartella applicativa lo **cancella**. All'avvio, se il file del database **non esiste** (è appena stato ricreato vuoto) e in `data/backups/` c'è almeno un auto-backup, il server **ripristina automaticamente l'ultimo backup** — solo il database (le aree in `bounding-boxes.json` e le impostazioni in `local.properties` sono file che sopravvivono al deploy, quindi non vengono toccati). Vedi log `[RESTORE] DB assente dopo il deploy → ripristinato l'ultimo backup …`.
+Il database `ais_data.db` è gitignored: un deploy che ricrea la cartella applicativa lo **cancella**. All'avvio il server **ripristina automaticamente** il database (non aree e impostazioni su file) da `data/backups/` in due casi:
 
-- Scatta **solo** quando il file `.db` era assente all'avvio: un DB esistente ma vuoto (es. dopo **🗑 Cancella dati** + riavvio) **non** viene ripristinato, così non si "resuscitano" dati cancellati di proposito.
-- Disattivabile con `AUTO_RESTORE_ON_DEPLOY=false` in `app.config.properties`.
-- **Importante**: perché funzioni, la cartella `data/backups/` deve **sopravvivere al deploy** (es. su un volume persistente / fuori dalla dir sostituita dal deploy). Vedi [Deploy su server Linux](#-deploy-su-server-linux-vps).
+- il file del database **non esiste**;
+- esiste ma è **vuoto** e nessun avvio ha mai superato il controllo di ripristino (chiave `restore_checked` in `meta`): è il segno di un ripristino interrotto da un arresto forzato, che prima veniva scambiato per un database valido.
 
-> ℹ️ **Posizione dei database.** I database SQLite (`ais_data.db` + `heatmap_data.db`) vivono ora sotto `data/db/`. Le versioni precedenti li tenevano nella root del progetto: al **primo avvio** della nuova versione vengono **spostati automaticamente** lì, inclusi i sidecar `-wal`/`-shm`. I bundle salvano il **contenuto** dei database, non i loro percorsi, quindi l'export/import tra versioni con il vecchio layout (root) e il nuovo (`data/db/`) funziona indipendentemente.
+Viene scelto il backup più recente **integro e con dati**: quelli troncati, danneggiati o vuoti vengono saltati. Se nessuno è ripristinabile, il tentativo si ripete all'avvio successivo. Un'area svuotata con **🗑 Cancella dati** non viene mai "resuscitata". Il meccanismo non distingue un deploy da un riavvio: conta solo lo stato dei file. Disattivabile con `AUTO_RESTORE_ON_DEPLOY=false`.
+
+> ⚠️ **Da solo non copre DigitalOcean App Platform.** Database **e** `data/backups/` stanno sullo stesso disco locale, che lì è effimero: [ogni sostituzione del container](https://docs.digitalocean.com/products/app-platform/details/limits/) (deploy, manutenzione, disco pieno) li elimina **entrambi** e l'app riparte vuota. Serve la copia esterna descritta sotto, oppure un server con disco persistente ([Deploy su server Linux](#-deploy-su-server-linux-vps)).
+
+#### Copia esterna dei backup (storage S3 compatibile)
+
+Spenta finché non sono impostate le quattro variabili obbligatorie, da ambiente o in `local.properties`. Codice: [`src/services/offsite-backup.js`](../../src/services/offsite-backup.js).
+
+| Variabile | Valore |
+| --- | --- |
+| `BACKUP_S3_ENDPOINT` | Obbligatoria. Es. `https://s3.eu-central-003.backblazeb2.com` |
+| `BACKUP_S3_BUCKET` | Obbligatoria. Nome del bucket |
+| `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | Obbligatorie. Chiave e segreto |
+| `BACKUP_S3_REGION` | Regione, es. `eu-central-003`; per Cloudflare R2 `auto`. Default `us-east-1` |
+| `BACKUP_S3_PREFIX` | Cartella nel bucket (default `tracker-porti`). **Diversa per ogni installazione** |
+| `BACKUP_S3_MAX_GB` | Tetto complessivo in GB (default `5`) |
+| `BACKUP_S3_INTERVAL_MIN` | Minuti tra un backup e l'altro (default `60`, minimo `10`) |
+| `TELEGRAM_ALERT_CHAT_ID` | Facoltativa, con `TELEGRAM_BOT_TOKEN`: chat che riceve gli avvisi di avvio vuoto, ripristino fallito, copie che non riescono, forte calo dei dati |
+
+- **Quando copia:** a ogni backup automatico o manuale e allo spegnimento (SIGTERM). Il file viene compresso e inviato in streaming, senza passare dalla memoria.
+- **Quando ripristina:** all'avvio, prima di accettare richieste, se il database manca e non c'è un backup locale utilizzabile. Usa la copia più recente integra e con dati, e riporta anche le impostazioni dell'interfaccia.
+- **Quanto si può perdere:** al massimo un intervallo (60 minuti) se il container sparisce senza preavviso. **Anche a un deploy**: la nuova istanza parte e ripristina mentre la vecchia è ancora attiva, quindi non vede la copia finale di quest'ultima. Prima di un deploy premi **💾 Salva ora** e attendi un minuto.
+- **Conservazione:** ultime 8, una al giorno per 14 giorni, ultime 8 manuali e l'ultima "piena", entro il tetto. Il conteggio include le versioni nascoste di Backblaze, che l'app elimina davvero. Se un backup non ci sta, non viene caricato e **non si cancella nulla**.
+- **Mai un vuoto sopra una copia buona:** ogni copia ha un nome proprio e non viene sovrascritta; un database vuoto non viene caricato; se l'app è partita vuota perché le copie erano illeggibili, i caricamenti automatici restano bloccati finché un amministratore non ripristina o salva un backup a mano.
+- **Storage irraggiungibile con disco vuoto:** dopo 5 tentativi l'app **si ferma** invece di partire vuota. Durante un deploy questo lo fa fallire e la vecchia istanza resta in linea.
+
+> 🔒 I backup contengono indirizzi email, hash delle password e sessioni: il bucket deve essere **privato**.
+
+**Backblaze B2** (10 GB gratuiti, chiamate gratuite, download gratuiti fino a 3 volte lo spazio usato):
+
+1. Crea un account su backblaze.com e apri **B2 Cloud Storage → Buckets → Create a Bucket**.
+2. Nome univoco, **Files in Bucket are: Private**, crittografia predefinita attiva. Copia il campo **Endpoint** (es. `s3.eu-central-003.backblazeb2.com`): va in `BACKUP_S3_ENDPOINT` preceduto da `https://`; la parte centrale (`eu-central-003`) è la regione.
+3. **Application Keys → Add a New Application Key**: in *Allow access to Bucket(s)* scegli **solo quel bucket**, tipo di accesso **Read and Write**. Non usare la master key.
+4. Copia subito `keyID` (`BACKUP_S3_KEY`) e `applicationKey` (`BACKUP_S3_SECRET`): la seconda è mostrata una volta sola.
+5. In **Caps & Alerts** imposta un limite di spesa a zero, come rete di sicurezza.
+
+**Cloudflare R2** (10 GB gratuiti, traffico in uscita gratuito; richiede di attivare R2 sull'account): crea un bucket (privato per impostazione predefinita), poi **Manage API Tokens → Object Read & Write** limitato a quel bucket. Endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, regione `auto`.
+
+Su App Platform le variabili si aggiungono in **Settings → componente → Environment Variables**, cifrando chiave e segreto (**Encrypt**).
+
+#### Diario del database (`data/lifecycle.log`)
+
+Una riga JSON per ogni evento che può spiegare una perdita di dati, scritta anche in console con prefisso `[LIFECYCLE]` (su App Platform: *Runtime Logs*). Ogni riga riporta host, pid, minuti di attività e memoria.
+
+| Evento | Significato |
+| --- | --- |
+| `boot` | Avvio: file DB presente o no, contenuto, backup trovati e `previousEnd`. `regolare` = spegnimento pulito; `interrotto dopo…` = processo ucciso (memoria, crash, health check); `nessuna traccia` = prima installazione **oppure disco azzerato** |
+| `auto_restore`, `auto_restore_failed`, `restore_skipped_empty`, `restore_failed` | Esito del ripristino automatico |
+| `backup`, `backup_skipped`, `backup_failed` | Backup automatici, con numero di navi, eventi e utenti |
+| `manual_restore`, `area_data_deleted` | Operazioni richieste dagli utenti |
+| `orphan_sweep_refused` | La pulizia degli orfani avrebbe cancellato oltre metà delle navi: annullata |
+| `db_file_replaced` | Il file del DB è stato cancellato o sostituito dall'esterno a processo attivo |
+| `data_loss_suspected` | All'avvio i dati sono meno della metà di quelli dell'esecuzione precedente |
+| `shutdown`, `boot_failed`, `listen_failed` | Arresto regolare, avvio fallito, porta occupata |
 
 #### Backup manuale (singolo componente)
 
@@ -1170,7 +1224,7 @@ cd /opt/tracker-porti
 npm install --omit=dev
 ```
 
-> **Persistenza tra deploy**: `ais_data.db` è gitignored e viene ricreato vuoto ad ogni deploy che sostituisce la cartella. Se conservi la cartella `data/backups/` tra un deploy e l'altro (non sovrascriverla — es. tienila su un volume persistente o escludila dall'`rsync --delete`), all'avvio l'app **ripristina automaticamente l'ultimo auto-backup** (vedi [Auto-ripristino dopo un deploy](#auto-ripristino-dopo-un-deploy)). In alternativa, conserva direttamente `ais_data.db`.
+> **Persistenza tra deploy**: `ais_data.db` è gitignored e viene ricreato vuoto ad ogni deploy che sostituisce la cartella. Su **App Platform** nulla sopravvive: serve la [copia esterna](#copia-esterna-dei-backup-storage-s3-compatibile). Su un server tuo, se conservi la cartella `data/backups/` tra un deploy e l'altro (non sovrascriverla — es. tienila su un volume persistente o escludila dall'`rsync --delete`), all'avvio l'app **ripristina automaticamente l'ultimo auto-backup** (vedi [Auto-ripristino dopo un deploy](#auto-ripristino-dopo-un-deploy)). In alternativa, conserva direttamente `ais_data.db`.
 
 ### Avvio con PM2 (processo persistente)
 

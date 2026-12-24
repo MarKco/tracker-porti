@@ -23,6 +23,7 @@ const staticBackfill = require('./services/static-backfill');
 const fallbackMode = require('./services/fallback-mode');
 const shipFollow = require('./services/ship-follow');
 const telegram = require('./services/telegram');
+const offsite = require('./services/offsite-backup');
 const sanctions = require('./services/sanctions');
 const psc = require('./services/psc');
 const berths = require('./services/berths');
@@ -30,7 +31,7 @@ const proximity = require('./services/proximity');
 const portDiscovery = require('./services/port-discovery');
 const appLog = require('./services/app-log');
 const lifecycle = require('./lib/lifecycle');
-const { startAutoBackup, autoBackup, listSavedBackups, restoreDbFromLatestBackup } = require('./routes/export');
+const { startAutoBackup, autoBackup, listSavedBackups, restoreAtBoot } = require('./routes/export');
 const { PORT, API_KEY, API_KEY_SOURCE, state, areaForPoint, bboxSignature, BERTH, AUTO_RESTORE_ON_DEPLOY, HEATMAP,
   DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, syncAreasWithDb } = require('./config');
 
@@ -78,17 +79,19 @@ const bootStats = db.contentStats();
 // deploy may wipe the database file but keep data/backups), release the AIS
 // connections — the token allows two, the next instance needs them — and close.
 let stopping = false;
-function shutdown(signal) {
+const SHUTDOWN_UPLOAD_MS = 100 * 1000; // App Platform grants 120 s before SIGKILL
+async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   try { stream.shutdown(); shipFollow.stop(); heatmapStream.flush(); } catch { /* best-effort */ }
   let backup = null;
   // `npm run dev` restarts on every save: not an occasion for a backup.
   if (booted && !process.env.WATCH_REPORT_DEPENDENCIES) {
-    try { backup = autoBackup({ skipIfRecent: true }); }
+    try { backup = autoBackup({ skipIfRecent: !offsite.isEnabled() }); }
     catch (e) { appLog.error('BACKUP', appLog.t('backup.auto_failed', { error: e.message })); }
   }
   lifecycle.record('shutdown', { signal, stats: db.contentStats(), backup: backup ? backup.filename : null });
+  await offsite.settle(SHUTDOWN_UPLOAD_MS);
   setTimeout(() => {
     try { db.close(); } catch { /* the WAL is replayed at next open */ }
     process.exit(0);
@@ -114,7 +117,49 @@ console.log(
     : '[AIS] Nessuna area configurata al primo avvio'
 );
 
-const server = app.listen(PORT, () => {
+// Auto-restore: when the .db file was absent at startup (just re-created empty),
+// bring the newest backup back BEFORE listening, so no request, stream or backup
+// ever sees the empty database.
+//
+// The file existing is NOT proof there is nothing to restore: a run killed after
+// creating it but before the restore committed (OOM, health check, port still
+// busy) leaves an empty one behind, and the next run used to accept it as the
+// real database. `restore_checked` marks that a run got past this point, so an
+// empty database without it is an interrupted restore.
+let restoreFailed = false;
+async function restoreIfNeeded() {
+  const interrupted = dbFileExisted && db.isEmptyContent(bootStats) && !db.getMeta('restore_checked');
+  if (!AUTO_RESTORE_ON_DEPLOY || (dbFileExisted && !interrupted)) return;
+  const r = await restoreAtBoot();
+  lifecycle.record('auto_restore', { outcome: r.outcome, source: r.source, file: r.filename, error: r.error, interrupted, stats: db.contentStats() });
+  if (r.outcome === 'restored') {
+    const total = Object.values(r.counts || {}).reduce((a, b) => a + b, 0);
+    appLog.info('RESTORE', appLog.t('restore.deploy_restored', { filename: r.filename }), { righe: total, da: r.source });
+  } else if (r.outcome === 'none') {
+    appLog.warn('RESTORE', appLog.t('restore.deploy_empty'));
+    await telegram.sendAdminAlert('Avvio con database VUOTO: nessun backup trovato. Se non è una prima installazione, il disco è stato azzerato: ripristina un backup da Impostazioni → Backup.');
+  } else {
+    restoreFailed = true;
+    appLog.error('RESTORE', appLog.t('restore.deploy_failed', { error: r.error }));
+    await telegram.sendAdminAlert(`Ripristino automatico fallito (${r.outcome}): ${r.error}`);
+    // With an external copy configured, starting empty would only hide that the data
+    // is still there. Stopping makes a deploy fail, so the old instance stays up.
+    if (r.outcome === 'unreachable') process.exit(1);
+    offsite.block('avvio con database vuoto dopo un ripristino fallito');
+  }
+  // A restore replaces the users table with the backup's. Re-seed so the
+  // built-in admin is guaranteed present even after restoring an older backup
+  // that predates the users schema (where the copy is skipped entirely).
+  db.seedDefaultAdmin({ username: DEFAULT_ADMIN_USERNAME, email: DEFAULT_ADMIN_EMAIL, password: DEFAULT_ADMIN_PASSWORD });
+}
+
+restoreIfNeeded().then(startServer).catch((e) => {
+  lifecycle.record('boot_failed', { error: e.message });
+  appLog.error('SERVER', `Avvio fallito: ${e.stack || e.message}`);
+  process.exit(1);
+});
+
+function onListening() {
   console.log(`Tracking porti running at http://localhost:${PORT}`);
   appLog.info('SERVER', appLog.t('server.started', { url: `http://localhost:${PORT}` }), { preset: state.preset, area: state.bboxName });
   const keyHint = `${API_KEY.slice(0, 4)}...${API_KEY.slice(-4)} (len:${API_KEY.length})`;
@@ -126,39 +171,7 @@ const server = app.listen(PORT, () => {
     response_body: `Porta ${PORT} | API key da: ${API_KEY_SOURCE} | key: ${keyHint}`,
   });
 
-  // Auto-restore after a deploy: the .db file was absent at startup (just
-  // re-created empty), so pull the most recent auto-backup back in. Runs before
-  // the area reconcile below so the restored rows get re-tagged.
-  //
-  // The file existing is NOT proof there is nothing to restore: a run killed after
-  // creating it but before the restore committed (OOM, health check, port still
-  // busy) leaves an empty one behind, and the next run used to accept it as the
-  // real database. `restore_checked` marks that a run got past this point, so an
-  // empty database without it is an interrupted restore.
-  const restoreInterrupted = dbFileExisted && db.isEmptyContent(bootStats) && !db.getMeta('restore_checked');
-  let restoreFailed = false;
-  if ((!dbFileExisted || restoreInterrupted) && AUTO_RESTORE_ON_DEPLOY) {
-    try {
-      const r = restoreDbFromLatestBackup();
-      if (r) {
-        const total = Object.values(r.counts || {}).reduce((a, b) => a + b, 0);
-        lifecycle.record('auto_restore', { file: r.filename, interrupted: restoreInterrupted, stats: db.contentStats() });
-        appLog.info('RESTORE', appLog.t('restore.deploy_restored', { filename: r.filename }), { righe: total });
-      } else {
-        appLog.info('RESTORE', appLog.t('restore.deploy_empty'));
-      }
-    } catch (e) {
-      restoreFailed = true; // leave the mark unset: the next boot tries again
-      lifecycle.record('auto_restore_failed', { error: e.message });
-      appLog.error('RESTORE', appLog.t('restore.deploy_failed', { error: e.message }));
-    }
-    // A restore replaces the users table with the backup's. Re-seed so the
-    // built-in admin is guaranteed present even after restoring an older backup
-    // that predates the users schema (where the copy is skipped entirely).
-    db.seedDefaultAdmin({ username: DEFAULT_ADMIN_USERNAME, email: DEFAULT_ADMIN_EMAIL, password: DEFAULT_ADMIN_PASSWORD });
-  }
-
-  if (!restoreFailed) db.setMeta('restore_checked', '1');
+  if (!restoreFailed) db.setMeta('restore_checked', '1'); // else the next boot tries again
   reportShrunkDatabase();
 
   // Areas are now DB-backed: seed the catalog from the bootstrap JSON on first
@@ -411,12 +424,17 @@ const server = app.listen(PORT, () => {
   telegram.init();
   startAutoBackup();
   booted = true;
-});
-// Without this the error lands in uncaughtException with the restore above never run.
-server.on('error', (e) => {
-  lifecycle.record('listen_failed', { port: PORT, error: e.message });
-  process.exit(1);
-});
+}
+
+function startServer() {
+  const server = app.listen(PORT, onListening);
+  // Without this the error lands in uncaughtException and the process lingers, up
+  // but serving nothing.
+  server.on('error', (e) => {
+    lifecycle.record('listen_failed', { port: PORT, error: e.message });
+    process.exit(1);
+  });
+}
 
 // Compare with what the previous run last saw. Users never vanish on their own and
 // port_events is never trimmed, so a big drop there means data was lost.
@@ -427,5 +445,6 @@ function reportShrunkDatabase() {
   if (now.users < before.stats.users / 2 || now.events < before.stats.events / 2) {
     lifecycle.record('data_loss_suspected', { before: before.stats, beforeTs: before.ts, now });
     appLog.error('DB', `Il database contiene molti meno dati dell'esecuzione precedente (${before.ts}): prima ${JSON.stringify(before.stats)}, ora ${JSON.stringify(now)}. Controlla data/lifecycle.log e i backup in data/backups.`);
+    telegram.sendAdminAlert(`Il database contiene molti meno dati di prima: eventi ${before.stats.events} → ${now.events}, utenti ${before.stats.users} → ${now.users}.`);
   }
 }

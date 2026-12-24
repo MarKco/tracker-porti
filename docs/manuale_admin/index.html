@@ -1014,7 +1014,7 @@
         <td><code>MAX_READINGS_PER_TYPE</code></td>
         <td>Numero massimo di letture conservate per tipo di
         messaggio</td>
-        <td><code>10000</code></td>
+        <td><code>100000</code></td>
         </tr>
         <tr>
         <td><code>BERTH_CLUSTER_EPS_M</code></td>
@@ -1204,16 +1204,36 @@
         stanno in un <strong>database separato</strong>,
         esportabile/importabile a parte e comunque incluso nel backup
         completo.</li>
-        <li><strong>Auto-ripristino dopo un deploy:</strong> il database
-        viene cancellato quando si aggiorna l’applicazione. Se all’avvio
-        il DB <strong>non esiste</strong> e sono presenti degli
-        <strong>auto-backup</strong> (cartella
-        <code>data/backups/</code>), l’app ripristina automaticamente
-        l’ultimo backup. Richiede che la cartella dei backup sopravviva
-        al deploy. Non scatta se il DB esiste ma è stato solo svuotato
-        con “Cancella dati”. Disattivabile con
-        <code>AUTO_RESTORE_ON_DEPLOY=false</code> in
-        <code>app.config.properties</code>.</li>
+        <li><strong>Backup automatici:</strong> ogni 2 ore e allo
+        spegnimento. Restano gli ultimi 5, uno al giorno per una
+        settimana, gli ultimi 5 manuali e l’ultimo backup “pieno” se
+        quelli successivi si rimpiccioliscono di colpo. Un database
+        vuoto non viene mai salvato in automatico, e prima di ogni
+        ripristino viene salvata una copia dei dati attuali.</li>
+        <li><strong>Auto-ripristino all’avvio:</strong> se il database
+        non esiste, o è rimasto vuoto per un ripristino interrotto,
+        l’app recupera il backup più recente che contiene dati. Un’area
+        svuotata con “Cancella dati” non viene ripristinata. Se un’area
+        è condivisa con altri utenti, solo un amministratore può
+        cancellarne i dati.</li>
+        <li><strong>Dove stanno i backup:</strong> sul disco del server,
+        nella cartella <code>data/backups/</code>, accanto al database.
+        Su <strong>DigitalOcean App Platform</strong> quel disco non è
+        permanente: ogni aggiornamento o riavvio del container cancella
+        <strong>sia</strong> il database <strong>sia</strong> i backup.
+        Lì attiva la <strong>copia esterna</strong> su uno spazio S3
+        compatibile, per esempio Backblaze B2 (10 GB gratuiti): l’app vi
+        salva una copia ogni ora e la recupera da sola quando riparte
+        vuota. Le variabili <code>BACKUP_S3_…</code> e i passi per
+        creare lo spazio sono nella documentazione tecnica, sezione
+        «Copia esterna dei backup».</li>
+        <li><strong>Prima di un aggiornamento</strong> premi <strong>💾
+        Salva ora</strong> e attendi un minuto: altrimenti si può
+        perdere fino a un’ora di dati.</li>
+        <li><strong>Se i dati spariscono:</strong> conserva il file
+        <code>data/lifecycle.log</code> e i log del server con la
+        scritta <code>[LIFECYCLE]</code>: dicono come si è fermata l’app
+        e che cosa ha trovato al riavvio.</li>
         </ul>
         <hr />
         <h2 id="crediti">Crediti</h2>

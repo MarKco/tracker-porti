@@ -976,7 +976,7 @@
         <tr>
         <td><code>MAX_READINGS_PER_TYPE</code></td>
         <td>Maximum readings kept per message type</td>
-        <td><code>10000</code></td>
+        <td><code>100000</code></td>
         </tr>
         <tr>
         <td><code>BERTH_CLUSTER_EPS_M</code></td>
@@ -1158,16 +1158,35 @@
         <li><strong>Coverage map</strong> data lives in a
         <strong>separate database</strong>, exportable/importable on its
         own and still included in the full backup.</li>
-        <li><strong>Auto-restore after a deploy:</strong> the database
-        is wiped whenever the application is updated. If, at startup,
-        the DB <strong>doesn’t exist</strong> and there are
-        <strong>auto-backups</strong> present
-        (<code>data/backups/</code> folder), the app automatically
-        restores the latest backup. Requires the backups folder to
-        survive the deploy. Doesn’t trigger if the DB exists but was
-        simply emptied with “Clear data”. Can be disabled with
-        <code>AUTO_RESTORE_ON_DEPLOY=false</code> in
-        <code>app.config.properties</code>.</li>
+        <li><strong>Automatic backups:</strong> every 2 hours and at
+        shutdown. The last 5 are kept, plus one per day for a week, the
+        last 5 manual ones and the last “full” backup if later ones
+        suddenly shrink. An empty database is never saved automatically,
+        and a copy of the current data is saved before every
+        restore.</li>
+        <li><strong>Auto-restore at startup:</strong> if the database
+        doesn’t exist, or was left empty by an interrupted restore, the
+        app recovers the newest backup that contains data. An area
+        emptied with “Clear data” is not restored. If an area is shared
+        with other users, only an administrator can clear its data.</li>
+        <li><strong>Where backups live:</strong> on the server’s disk,
+        in the <code>data/backups/</code> folder, next to the database.
+        On <strong>DigitalOcean App Platform</strong> that disk is not
+        permanent: every update or restart of the container deletes
+        <strong>both</strong> the database and the backups. There,
+        enable the <strong>external copy</strong> on an S3-compatible
+        storage, for example Backblaze B2 (10 GB free): the app saves a
+        copy every hour and recovers it by itself when it starts empty.
+        The <code>BACKUP_S3_…</code> variables and the steps to create
+        the storage are in the technical documentation, section
+        “External backup copy”.</li>
+        <li><strong>Before an update</strong> press <strong>💾 Save
+        now</strong> and wait a minute: otherwise up to an hour of data
+        can be lost.</li>
+        <li><strong>If data disappears:</strong> keep the
+        <code>data/lifecycle.log</code> file and the server log lines
+        marked <code>[LIFECYCLE]</code>: they tell how the app stopped
+        and what it found when it restarted.</li>
         </ul>
         <hr />
         <h2 id="credits">Credits</h2>

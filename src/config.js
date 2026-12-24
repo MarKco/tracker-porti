@@ -164,6 +164,25 @@ const TELEGRAM_BOT_TOKEN_SOURCE = props.TELEGRAM_BOT_TOKEN
 // ── Equasis credentials (optional) ───────────────────────────────────────────
 // Needed only for the on-demand Equasis ownership lookup. The feature stays
 // hidden/unusable until both are set.
+// External copy of the backups (services/offsite-backup.js). Off unless endpoint,
+// bucket, key and secret are all set. PREFIX separates installations sharing a bucket.
+const s3 = (k) => props[`BACKUP_S3_${k}`] || process.env[`BACKUP_S3_${k}`] || '';
+const BACKUP_S3 = {
+  endpoint: s3('ENDPOINT').replace(/\/+$/, ''), // e.g. https://s3.eu-central-003.backblazeb2.com
+  region: s3('REGION') || 'us-east-1',
+  bucket: s3('BUCKET'),
+  key: s3('KEY'),
+  secret: s3('SECRET'),
+  // Free tiers stop at 10 GB: half of that leaves room for whatever else is there.
+  maxBytes: (Number(s3('MAX_GB')) > 0 ? Number(s3('MAX_GB')) : 5) * 1e9,
+  // Also the most that can be lost when the disk goes without warning.
+  intervalMin: Number(s3('INTERVAL_MIN')) >= 10 ? Number(s3('INTERVAL_MIN')) : 60,
+  prefix: (s3('PREFIX') || 'tracker-porti').replace(/^\/+|\/+$/g, '') + '/',
+};
+// Chat that gets the operator alerts (empty start, failed restore). From the
+// environment because the linked chats are in the database — the thing that is gone.
+const TELEGRAM_ALERT_CHAT_ID = props.TELEGRAM_ALERT_CHAT_ID || process.env.TELEGRAM_ALERT_CHAT_ID || '';
+
 const EQUASIS_USER = props.EQUASIS_USER || process.env.EQUASIS_USER || '';
 const EQUASIS_PASSWORD = props.EQUASIS_PASSWORD || process.env.EQUASIS_PASSWORD || '';
 
@@ -1201,6 +1220,8 @@ module.exports = {
   GFW_TOKEN,
   GFW_TOKEN_SOURCE,
   TELEGRAM_BOT_TOKEN,
+  TELEGRAM_ALERT_CHAT_ID,
+  BACKUP_S3,
   TELEGRAM_BOT_TOKEN_SOURCE,
   PORT,
   AIS_URL,

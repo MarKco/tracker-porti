@@ -1027,7 +1027,7 @@ export default {
   'settings.tab.backup':     'Backup / Ripristino',
   'settings.group.autobackup':      'Auto-backup locale',
   'settings.autobackup.name':       'Backup automatico',
-  'settings.autobackup.desc':       'Backup automatico {interval}, salvato sul server. Vengono conservati gli ultimi 5. Puoi anche salvare un backup manuale ora.',
+  'settings.autobackup.desc':       'Backup automatico {interval}, salvato sul disco del server. Restano gli ultimi 5 e uno al giorno per una settimana. Se il server non ha un disco persistente serve la copia esterna (vedi manuale). Puoi anche salvare un backup manuale ora.',
   'time.everyHour':                 'ogni ora',
   'time.everyHours':                'ogni {n} ore',
   'time.everyMinutes':              'ogni {n} minuti',
