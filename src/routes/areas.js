@@ -9,7 +9,7 @@ const groupSync = require('../services/group-sync');
 const portDiscovery = require('../services/port-discovery');
 const fallbackMode = require('../services/fallback-mode');
 const { requireAdmin } = require('../middleware/session-auth');
-const { state, BBOX_PRESETS, addArea, updateArea, removeArea, importAreas, exportAreas, TESTER_MAX_AREAS, TESTER_MAX_AREA_KM2, bboxAreaKm2 } = require('../config');
+const { state, BBOX_PRESETS, addArea, updateArea, removeArea, importAreas, exportAreas, TESTER_MAX_AREAS, TESTER_MAX_AREA_KM2, bboxAreaKm2, AIS_MAX_AREA_SQDEG } = require('../config');
 
 const router = express.Router();
 
@@ -95,6 +95,45 @@ router.get('/areas', (req, res) => {
 });
 
 // Download the user's area definitions as a portable JSON file (re-importable).
+// Every area of every user, for the administrator: they all share one AIS token and
+// one server, so somebody must be able to see what loads them. Read-only apart from
+// starting/stopping the monitoring: editing and deleting stay with the owners.
+const sqDeg = ([[aLat, aLon], [bLat, bLon]]) => Math.abs(bLat - aLat) * Math.abs(bLon - aLon);
+
+router.get('/areas/all', requireAdmin, (req, res) => {
+  const owners = new Map();
+  for (const o of db.getAllAreaOwners()) {
+    if (!owners.has(o.area_key)) owners.set(o.area_key, []);
+    owners.get(o.area_key).push(o);
+  }
+  const areas = Object.entries(BBOX_PRESETS).map(([key, v]) => {
+    const own = owners.get(key) || [];
+    return {
+      key,
+      name: v.name,
+      bbox: v.box[0],
+      sqDeg: sqDeg(v.box[0]),
+      active: stream.isActive(key),
+      mine: own.some((o) => o.user_id === req.user.id),
+      owners: own.map((o) => o.name),
+      ships: db.getAreaCounts(key).ships,
+    };
+  });
+  const usedSqDeg = areas.reduce((sum, a) => sum + (a.active ? a.sqDeg : 0), 0);
+  res.json({ areas, usedSqDeg, maxSqDeg: AIS_MAX_AREA_SQDEG });
+});
+
+router.post('/areas/:key/monitoring', requireAdmin, (req, res) => {
+  const { key } = req.params;
+  const { active } = req.body || {};
+  if (!BBOX_PRESETS[key]) return res.status(404).json({ error: 'Area sconosciuta' });
+  if (typeof active !== 'boolean') return res.status(400).json({ error: 'active deve essere true o false' });
+  if (active) stream.startStream(key);
+  else stream.stopStream(key);
+  appLog.info('AREE', appLog.t(active ? 'areas.admin_started' : 'areas.admin_stopped', { name: BBOX_PRESETS[key].name }), { area: key });
+  res.json({ ok: true, active });
+});
+
 router.get('/areas/export', (req, res) => {
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const myKeys = new Set(db.getUserAreaKeys(req.user.id));

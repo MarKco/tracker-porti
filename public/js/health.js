@@ -80,7 +80,7 @@ function streamBlock(title, h, extra = []) {
 
 // Scraping counters over the last 24h, per external vendor. Shows total fetches
 // with the failed count when any failed.
-function scrapeCountsBlock(counts) {
+function scrapeCountsBlock(counts, paused = {}) {
   counts = counts || {};
   const vendors = [
     { key: 'vf', label: 'VesselFinder' },
@@ -92,7 +92,8 @@ function scrapeCountsBlock(counts) {
     .map(({ key, label }) => {
       const c = counts[key] || { total: 0, failed: 0 };
       const failed = c.failed ? ` <span class="health-warn">(${t('health.scrapeFailed', { n: c.failed })})</span>` : '';
-      return `<div class="health-item"><label>${label}</label><span>${c.total.toLocaleString()}${failed}</span></div>`;
+      const pause = paused[key] ? ` <span class="health-err">⏸ ${t('health.sourcePaused', { time: formatTime(paused[key]) })}</span>` : '';
+      return `<div class="health-item"><label>${label}</label><span>${c.total.toLocaleString()}${failed}${pause}</span></div>`;
     })
     .join('');
   return `
@@ -231,7 +232,7 @@ async function fetchHealth() {
       ${monBlock}
       ${followBlock}
       ${heatBlock}
-      ${scrapeCountsBlock(h.scrapeCounts24h)}
+      ${scrapeCountsBlock(h.scrapeCounts24h, h.pausedSources)}
       ${fallbackModeBlock(h.fallbackMode, h.fallbackEstimate)}
       <p class="health-note">${t('health.note')}</p>
     `;

@@ -80,8 +80,12 @@ function runTransaction(fn) {
 
 // Most queries below are prepared at call time, and compiling them cost more than
 // running them on the list endpoints. Keep the compiled statements; the cap bounds
-// the ones with interpolated bounding boxes.
+// the ones with interpolated bounding boxes. Long statements are never kept: they
+// are lists of thousands of `?`, practically never repeated, and each one compiled
+// weighs ~0.6 MB (300 of them took the live server from 280 to 435 MB in 6 hours).
+// For a list of ids use json_each(?), which is one short statement for any length.
 const MAX_CACHED_STATEMENTS = 300;
+const MAX_CACHED_SQL_LENGTH = 4000;
 const statements = new Map();
 const compile = db.prepare.bind(db);
 db.prepare = (sql) => {
@@ -90,6 +94,7 @@ db.prepare = (sql) => {
   else {
     st = compile(sql);
     if (/\b(restore|PRAGMA)\b/i.test(sql)) return st; // attached DB / schema: always fresh
+    if (sql.length > MAX_CACHED_SQL_LENGTH) return st;
     if (statements.size >= MAX_CACHED_STATEMENTS) statements.delete(statements.keys().next().value);
   }
   statements.set(sql, st);
@@ -130,6 +135,9 @@ db.exec(`
     raw_json TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_type_time ON readings(message_type, received_at DESC);
+  -- The regular trimming walks one type by id: without this it
+  -- sorted the whole type each time (100k rows, ~220 ms on the live server).
+  CREATE INDEX IF NOT EXISTS idx_readings_type ON readings(message_type);
   CREATE INDEX IF NOT EXISTS idx_mmsi ON readings(mmsi);
   CREATE INDEX IF NOT EXISTS idx_readings_received_at ON readings(received_at);
 
@@ -1807,6 +1815,8 @@ const insertReadingSourced = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
+// Little and often: deleting 500 rows in one go froze the AIS pipeline for a moment.
+const PRUNE_EVERY = 100;
 const pruneStmt = db.prepare(`
   DELETE FROM readings
   WHERE message_type = ? AND id <= (
@@ -2201,7 +2211,7 @@ function insert(parsed, areaKey = '') {
   }
 
   insertCounters[MessageType] = (insertCounters[MessageType] || 0) + 1;
-  if (insertCounters[MessageType] % 500 === 0) {
+  if (insertCounters[MessageType] % PRUNE_EVERY === 0) {
     pruneStmt.run(MessageType, MessageType, MAX_READINGS_PER_TYPE);
   }
 
@@ -2276,7 +2286,7 @@ function insertFollowPosition(parsed, area = '') {
   );
 
   insertCounters[MessageType] = (insertCounters[MessageType] || 0) + 1;
-  if (insertCounters[MessageType] % 500 === 0) {
+  if (insertCounters[MessageType] % PRUNE_EVERY === 0) {
     pruneStmt.run(MessageType, MessageType, MAX_READINGS_PER_TYPE);
   }
   return mmsi;
@@ -2337,7 +2347,7 @@ function insertScrapedPosition(mmsi, pos, source = 'sf', opts = {}) {
     source
   );
   insertCounters.ShipfinderPosition = (insertCounters.ShipfinderPosition || 0) + 1;
-  if (insertCounters.ShipfinderPosition % 500 === 0) {
+  if (insertCounters.ShipfinderPosition % PRUNE_EVERY === 0) {
     pruneStmt.run('ShipfinderPosition', 'ShipfinderPosition', MAX_READINGS_PER_TYPE);
   }
   touchShipRow();
@@ -3007,7 +3017,11 @@ function getArrivalsForArea(area) {
 // last sync, not by the area's total history (see the comment on
 // syncMooringsIncremental for why getArrivalsForArea itself can't be used on
 // the hot path once an area has months of settled history).
-function getDirtyArrivalsForArea(area) {
+//
+// `heardSince` narrows both cases to ships heard from that time on: with no new
+// reading a centroid cannot change. Without it every ship that ever called counts as
+// "still in port" (thousands on a busy area), whatever the traffic of the moment.
+function getDirtyArrivalsForArea(area, heardSince = '') {
   return db
     .prepare(
       `SELECT pe.mmsi, pe.ts, pe.ship_type,
@@ -3016,6 +3030,7 @@ function getDirtyArrivalsForArea(area) {
                   AND nxt.event_type = 'arrived' AND nxt.ts > pe.ts) AS next_ts
        FROM port_events pe
        WHERE pe.event_type = 'arrived' AND pe.area = ?
+         AND pe.mmsi IN (SELECT mmsi FROM ships WHERE last_seen_at >= ?)
          AND (
            NOT EXISTS (SELECT 1 FROM moorings m WHERE m.area = pe.area AND m.mmsi = pe.mmsi AND m.ts = pe.ts)
            OR NOT EXISTS (SELECT 1 FROM port_events nxt2
@@ -3024,7 +3039,7 @@ function getDirtyArrivalsForArea(area) {
          )
        ORDER BY pe.mmsi, pe.ts`
     )
-    .all(area);
+    .all(area, heardSince);
 }
 
 // Existing moorings for a bounded set of ships in one area — used instead of
@@ -3033,8 +3048,9 @@ function getDirtyArrivalsForArea(area) {
 // which for a long-lived area is a small fraction of the area's total moorings.
 function getMooringsForMmsis(area, mmsis) {
   if (!mmsis.length) return [];
-  const placeholders = mmsis.map(() => '?').join(',');
-  return db.prepare(`SELECT * FROM moorings WHERE area = ? AND mmsi IN (${placeholders})`).all(area, ...mmsis);
+  return db
+    .prepare('SELECT * FROM moorings WHERE area = ? AND mmsi IN (SELECT value FROM json_each(?))')
+    .all(area, JSON.stringify(mmsis));
 }
 
 // Centroid of a ship's *stationary* readings inside an area during one visit
@@ -3098,6 +3114,14 @@ function getMoorings(area) {
 // MIN_PTS) last cycle. The only ones incremental recompute needs to (re)evaluate;
 // everyone else already has a stable berth_id that full history growth doesn't
 // invalidate (see services/berths.js recomputeAreaIncremental).
+function countMoorings(area) {
+  return db.prepare('SELECT COUNT(*) AS n FROM moorings WHERE area = ?').get(area).n;
+}
+
+function countBerths(area) {
+  return db.prepare('SELECT COUNT(*) AS n FROM berths WHERE area = ?').get(area).n;
+}
+
 function getUnclusteredMoorings(area) {
   return db.prepare('SELECT * FROM moorings WHERE area = ? AND berth_id IS NULL ORDER BY id').all(area);
 }
@@ -3642,6 +3666,13 @@ function reconcileAreasByCoords(areaForPoint) {
 
 // Row counts attributable to one area (shown in the Areas screen so the user
 // knows how much history a deletion will wipe).
+/** Owners of every area: [{ area_key, user_id, name }]. */
+function getAllAreaOwners() {
+  return db
+    .prepare('SELECT ua.area_key, u.id AS user_id, COALESCE(u.username, u.email) AS name FROM user_areas ua JOIN users u ON u.id = ua.user_id ORDER BY name')
+    .all();
+}
+
 function getAreaCounts(area) {
   return {
     readings: db.prepare('SELECT COUNT(*) AS n FROM readings WHERE area = ?').get(area).n,
@@ -4042,6 +4073,7 @@ module.exports = {
   getProximityForShip,
   insertFollowPosition,
   getAreaCounts,
+  getAllAreaOwners,
   pruneOrphans,
   getActiveShips,
   getStaleAreaShips,
@@ -4094,6 +4126,8 @@ module.exports = {
   deleteMooring,
   getMoorings,
   getUnclusteredMoorings,
+  countMoorings,
+  countBerths,
   getMooringsByBerth,
   setMooringBerth,
   clearMooringBerths,

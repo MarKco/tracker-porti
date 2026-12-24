@@ -148,6 +148,9 @@
         <li><a href="#mappa-delle-zone-coperte-controlli-amministratore"
         id="toc-mappa-delle-zone-coperte-controlli-amministratore">Mappa
         delle zone coperte — controlli amministratore</a></li>
+        <li><a href="#aree-degli-altri-utenti"
+        id="toc-aree-degli-altri-utenti">Aree degli altri
+        utenti</a></li>
         <li><a href="#scoperta-porti-per-area"
         id="toc-scoperta-porti-per-area">Scoperta porti (per area)</a>
         <ul>
@@ -379,6 +382,21 @@
         mondo</strong> in continuazione. A raccolta spenta la mappa
         mostra i dati già raccolti.</p>
         </blockquote>
+        <hr />
+        <h2 id="aree-degli-altri-utenti">Aree degli altri utenti</h2>
+        <p>Nella schermata <strong>🗺 Aree</strong>, sotto l’elenco delle
+        tue aree, gli amministratori trovano la sezione <strong>Aree
+        degli altri utenti</strong>, ordinata dalla più grande. Per
+        ognuna vedi chi la usa, la superficie, quante navi contiene e se
+        il monitoraggio è attivo. In alto compare la <strong>superficie
+        monitorata in totale</strong> rispetto al massimo consentito:
+        tutte le aree di tutti gli utenti condividono lo stesso limite e
+        lo stesso server, quindi una sola area molto grande può
+        rallentare tutti.</p>
+        <p>Con <strong>Ferma</strong> e <strong>Avvia</strong> puoi
+        sospendere o riprendere il monitoraggio di un’area. Fermandola
+        si ferma anche per i suoi utenti, ma lo storico resta.
+        Modificarla o eliminarla resta possibile solo a loro.</p>
         <hr />
         <h2 id="scoperta-porti-per-area">Scoperta porti (per area)</h2>
         <p>Il sistema individua da sé, in background, quali porti reali
@@ -737,22 +755,27 @@
         più vicino</strong> tra parentesi quadre quando la nave
         appartiene a un’area (non per le navi seguite, che non sono
         legate a un’area).</p>
+        <p><strong>Fonti sospese automaticamente</strong>: quando una
+        fonte esterna (VesselFinder, MarineTraffic, ShipFinder,
+        MyShipTracking o Global Fishing Watch) non risponde quasi mai,
+        l’app smette di interrogarla per un’ora, poi riprova; se
+        continua a non rispondere la pausa si allunga, fino a 12 ore. Lo
+        vedi in Diagnostica AIS, nel riquadro <strong>Scraping ultime
+        24h</strong>, con il simbolo ⏸ e l’ora di ripresa (per Global
+        Fishing Watch solo nel Log attività). Puoi comunque interrogarla
+        a mano dal dettaglio di una nave.</p>
         <p>Se una sorgente viene sospesa per sospetto blocco, ricevi un
         <strong>alert dedicato — solo per gli amministratori</strong> —
         via notifica in-app, Telegram (attivabile/disattivabile nella
         scheda Impostazioni → Integrazioni esterne → Telegram, voce
         “sospetto ban”) e un avviso nel banner di disservizio AIS quando
         sei loggato come admin.</p>
-        <p><strong>L’alert “Modalità fallback attiva” può essere chiuso
-        senza sparire del tutto</strong>: da amministratore, chiudendo
-        (✕) il banner in alto quando mostra il messaggio di fallback, al
-        suo posto compare una piccola icona <strong>ℹ gialla</strong>
-        accanto al titolo dell’app, in alto. Un click sull’icona riapre
-        lo stesso alert in una finestra. La chiusura è ricordata anche
-        ricaricando la pagina, finché resta la stessa finestra di
-        fallback: se un’area diversa entra in fallback (o quella
-        corrente si chiude e ne riparte una nuova), il banner completo
-        torna a comparire una volta.</p>
+        <p><strong>La modalità fallback è segnalata da un’icona, non da
+        un banner</strong>: finché almeno un’area è in fallback, accanto
+        al titolo dell’app compare una piccola icona <strong>ℹ
+        gialla</strong>, visibile a tutti gli utenti. Un click apre la
+        spiegazione; agli amministratori indica anche dove trovare il
+        dettaglio per area.</p>
         <blockquote>
         <p>ℹ️ Il <strong>banner di disservizio AIS</strong> (a tutti gli
         utenti, quando l’intero servizio Open Waters AIS ha un problema)

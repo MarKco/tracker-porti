@@ -233,6 +233,18 @@ const MESSAGES = {
   // ── Scraping (VF / MT / Equasis / backfill) ──
   'scrape.requested': { it: (p) => `${p.source} richiesto per ${p.name}`, en: (p) => `${p.source} requested for ${p.name}` },
   'scrape.ok': { it: (p) => `${p.source} ok per ${p.name}`, en: (p) => `${p.source} ok for ${p.name}` },
+  'scrape.source_paused': {
+    it: (p) => `${p.source} sospesa per ${p.hours} h: ${p.failed} richieste fallite sulle ultime ${p.size}`,
+    en: (p) => `${p.source} paused for ${p.hours} h: ${p.failed} of the last ${p.size} requests failed`,
+  },
+  'areas.admin_stopped': {
+    it: (p) => `Monitoraggio dell'area "${p.name}" fermato dall'amministratore`,
+    en: (p) => `Monitoring of area "${p.name}" stopped by the administrator`,
+  },
+  'areas.admin_started': {
+    it: (p) => `Monitoraggio dell'area "${p.name}" riavviato dall'amministratore`,
+    en: (p) => `Monitoring of area "${p.name}" restarted by the administrator`,
+  },
   'scrape.failed': { it: (p) => `${p.source} fallito per ${p.name}: ${p.error}`, en: (p) => `${p.source} failed for ${p.name}: ${p.error}` },
   'scrape.backfill_started': { it: (p) => `Backfill ${p.source} avviato`, en: (p) => `${p.source} backfill started` },
   'gfw.not_found': {

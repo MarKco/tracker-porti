@@ -28,6 +28,7 @@ const {
 
 const CHECK_INTERVAL_MS = 60 * 1000; // how often we re-evaluate local silence
 const PROBE_TIMEOUT_MS = 8000; // give up on the monitor after this
+const SINCE_TOLERANCE_MS = 5 * 60 * 1000; // see applyDown
 const MIN_PROBE_GAP_MS = 60 * 1000; // don't hammer the status endpoint
 
 // Current outage verdict, served to the frontend via GET /api/stream/status.
@@ -106,10 +107,15 @@ function applyDown(result, nowIso, silentMin) {
   // would otherwise start counting from nowIso. Falls back to `outage.since`
   // (re-hydrated from meta at module load, or set on a prior tick), and
   // finally to nowIso if neither is available. Persisted every tick while
-  // down (cheap single UPSERT); the value itself is stable while down.
+  // down (cheap single UPSERT).
+  // The provider reports an age, so the same instant comes back a few seconds
+  // off at every probe: keep the value we have unless it really moved, because
+  // the UI keys the banner's dismissal on it.
   const monitorSince =
     result?.lastMessageReceived && !Number.isNaN(Date.parse(result.lastMessageReceived)) ? result.lastMessageReceived : null;
-  const since = monitorSince || outage.since || nowIso;
+  const sameInstant =
+    monitorSince && outage.since && Math.abs(Date.parse(monitorSince) - Date.parse(outage.since)) < SINCE_TOLERANCE_MS;
+  const since = (sameInstant ? outage.since : monitorSince) || outage.since || nowIso;
   db.setMeta('ais_outage_since', since);
   db.setMeta('ais_outage_monitor_state', monitorState);
   db.setMeta('ais_outage_monitor_source', monitorSource);

@@ -147,6 +147,8 @@
         <li><a href="#coverage-map-administrator-controls"
         id="toc-coverage-map-administrator-controls">Coverage map —
         administrator controls</a></li>
+        <li><a href="#other-users-areas"
+        id="toc-other-users-areas">Other users’ areas</a></li>
         <li><a href="#port-discovery-per-area"
         id="toc-port-discovery-per-area">Port discovery (per area)</a>
         <ul>
@@ -368,6 +370,20 @@
         world</strong> continuously. With collection off, the map shows
         previously collected data.</p>
         </blockquote>
+        <hr />
+        <h2 id="other-users-areas">Other users’ areas</h2>
+        <p>On the <strong>🗺 Areas</strong> screen, below the list of
+        your own areas, administrators find the <strong>Other users’
+        areas</strong> section, largest first. For each one you see who
+        uses it, its size, how many ships it contains and whether
+        monitoring is active. The <strong>total monitored size</strong>
+        against the allowed maximum is shown at the top: all areas of
+        all users share the same limit and the same server, so a single
+        very large area can slow everyone down.</p>
+        <p>Use <strong>Stop</strong> and <strong>Start</strong> to
+        suspend or resume the monitoring of an area. Stopping it also
+        stops it for its users, but the history is kept. Only they can
+        edit or delete it.</p>
         <hr />
         <h2 id="port-discovery-per-area">Port discovery (per area)</h2>
         <p>The system figures out on its own, in the background, which
@@ -708,20 +724,25 @@
         the nearest port</strong> — in brackets whenever the ship
         belongs to an area (not for followed ships, which aren’t tied to
         one).</p>
+        <p><strong>Sources paused automatically</strong>: when an
+        external source (VesselFinder, MarineTraffic, ShipFinder,
+        MyShipTracking or Global Fishing Watch) hardly ever answers, the
+        app stops querying it for an hour, then tries again; if it still
+        doesn’t answer the pause gets longer, up to 12 hours. You see it
+        in AIS Diagnostics, in the <strong>Scraping last 24h</strong>
+        box, with the ⏸ symbol and the resume time (for Global Fishing
+        Watch only in the Activity log). You can still query it by hand
+        from a ship’s detail.</p>
         <p>If a source is paused for suspected blocking, you get a
         dedicated alert — <strong>administrators only</strong> — via
         in-app notification, Telegram (toggle in Settings → External
         integrations → Telegram, “suspected ban” entry) and a hint in
         the AIS-outage banner while logged in as an admin.</p>
-        <p><strong>The “Fallback mode active” alert can be closed
-        without disappearing for good</strong>: as an administrator,
-        closing (✕) the banner at the top while it shows the fallback
-        message replaces it with a small yellow <strong>ℹ icon</strong>
-        next to the app title, at the top. Clicking the icon reopens the
-        same alert in a window. The dismissal is remembered even after
-        reloading the page, as long as it’s the same fallback window: if
-        a different area goes into fallback (or the current one clears
-        and a new one starts), the full banner shows up once again.</p>
+        <p><strong>Fallback mode is signalled by an icon, not a
+        banner</strong>: while at least one area is in fallback, a small
+        yellow <strong>ℹ icon</strong> appears next to the app title,
+        visible to every user. Clicking it opens the explanation;
+        administrators also see where to find the per-area detail.</p>
         <blockquote>
         <p>ℹ️ The <strong>AIS outage banner</strong> (shown to every
         user, when the whole Open Waters AIS service has a problem)

@@ -386,7 +386,38 @@ async function openPortsPanel(areaKey, areaName) {
   }
 }
 
+// Admin only: the other users' areas, with a start/stop button. They run on the same
+// server and AIS token, so the administrator needs to see them (GET /areas/all).
+async function loadOtherAreas() {
+  if (!S.isAdmin || !el.areasOthers) return;
+  try {
+    const d = await api('/api/areas/all');
+    const fmt = (n) => n.toLocaleString(undefined, { maximumFractionDigits: n < 0.1 ? 3 : n < 1 ? 2 : 1 });
+    el.areasOthersUsage.textContent = t(d.maxSqDeg ? 'areas.others.usage' : 'areas.others.usageNoLimit', { used: fmt(d.usedSqDeg), max: d.maxSqDeg });
+    el.areasOthersBody.innerHTML =
+      d.areas
+        .filter((a) => !a.mine)
+        .sort((a, b) => b.sqDeg - a.sqDeg)
+        .map((a) => {
+          const owners = a.owners.join(', ') || '—';
+          return `<tr>
+          <td>${escHtml(a.name)}</td>
+          <td>${escHtml(owners)}</td>
+          <td>${t('areas.others.sqDeg', { n: fmt(a.sqDeg) })}</td>
+          <td>${a.ships.toLocaleString()}</td>
+          <td>${a.active ? '🟢 ' + t('area.active') : '⚪ ' + t('area.inactive')}</td>
+          <td><button class="btn btn-secondary btn-sm area-other-toggle" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}" data-owners="${escHtml(owners)}" data-active="${a.active ? '1' : ''}">${t(a.active ? 'areas.others.stop' : 'areas.others.start')}</button></td>
+        </tr>`;
+        })
+        .join('') || `<tr><td colspan="6" class="empty">${t('areas.others.none')}</td></tr>`;
+    el.areasOthers.classList.remove('hidden');
+  } catch (e) {
+    showAlert(t('areas.others.title'), escHtml(e.message));
+  }
+}
+
 export async function loadAreas() {
+  loadOtherAreas();
   try {
     const data = await api('/api/areas');
     S.areasList = data.areas || [];
@@ -554,6 +585,20 @@ export function initAreas() {
   [el.areaSwLat, el.areaSwLon, el.areaNeLat, el.areaNeLon].forEach((i) =>
     i.addEventListener('input', updateCandidate)
   );
+
+  el.areasOthersBody?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.area-other-toggle');
+    if (!btn) return;
+    const { key, name, owners, active } = btn.dataset;
+    if (active && !confirm(t('areas.others.confirmStop', { name, owners }))) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/areas/${encodeURIComponent(key)}/monitoring`, 'POST', { active: !active });
+    } catch (err) {
+      showAlert(t('areas.others.title'), escHtml(err.message));
+    }
+    loadOtherAreas();
+  });
 
   el.areasBody.addEventListener('click', (e) => {
     const btn = e.target.closest('.area-del-btn');

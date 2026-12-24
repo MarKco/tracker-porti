@@ -78,6 +78,14 @@ The [Coverage map](../manuale/index.en.html#coverage-map) is visible read-only t
 
 ---
 
+## Other users' areas
+
+On the **🗺 Areas** screen, below the list of your own areas, administrators find the **Other users' areas** section, largest first. For each one you see who uses it, its size, how many ships it contains and whether monitoring is active. The **total monitored size** against the allowed maximum is shown at the top: all areas of all users share the same limit and the same server, so a single very large area can slow everyone down.
+
+Use **Stop** and **Start** to suspend or resume the monitoring of an area. Stopping it also stops it for its users, but the history is kept. Only they can edit or delete it.
+
+---
+
 ## Port discovery (per area)
 
 The system figures out on its own, in the background, which real ports fall inside each monitored area. It's not just internal data: **fallback mode** (below) uses it to discover ships AIS has never seen, when an area hasn't had signal for a while — on the **Areas** screen a ⚠ icon next to that area's fallback toggle warns you if its port isn't (yet) resolved on MyShipTracking, meaning that part of the feature isn't active there (repositioning already-known ships still works).
@@ -191,9 +199,11 @@ This covers both temporary AIS outages and **zones with structurally poor or abs
 
 The **Activity log** (see above) also records every successful reposition (`Fallback: posizione ShipFinder/MyShipTracking per <ship>`), with the **area — and, if identifiable within a few km, the nearest port** — in brackets whenever the ship belongs to an area (not for followed ships, which aren't tied to one).
 
+**Sources paused automatically**: when an external source (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking or Global Fishing Watch) hardly ever answers, the app stops querying it for an hour, then tries again; if it still doesn't answer the pause gets longer, up to 12 hours. You see it in AIS Diagnostics, in the **Scraping last 24h** box, with the ⏸ symbol and the resume time (for Global Fishing Watch only in the Activity log). You can still query it by hand from a ship's detail.
+
 If a source is paused for suspected blocking, you get a dedicated alert — **administrators only** — via in-app notification, Telegram (toggle in Settings → External integrations → Telegram, "suspected ban" entry) and a hint in the AIS-outage banner while logged in as an admin.
 
-**The "Fallback mode active" alert can be closed without disappearing for good**: as an administrator, closing (✕) the banner at the top while it shows the fallback message replaces it with a small yellow **ℹ icon** next to the app title, at the top. Clicking the icon reopens the same alert in a window. The dismissal is remembered even after reloading the page, as long as it's the same fallback window: if a different area goes into fallback (or the current one clears and a new one starts), the full banner shows up once again.
+**Fallback mode is signalled by an icon, not a banner**: while at least one area is in fallback, a small yellow **ℹ icon** appears next to the app title, visible to every user. Clicking it opens the explanation; administrators also see where to find the per-area detail.
 
 > ℹ️ The **AIS outage banner** (shown to every user, when the whole Open Waters AIS service has a problem) remains a **separate**, unchanged mechanism — see above. Per-area fallback mode raises no notifications of its own: it's designed to stay silent even while continuously active on a poorly-covered area.
 

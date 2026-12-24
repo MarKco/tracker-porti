@@ -321,8 +321,18 @@ async function syncMoorings(area) {
 // promptly. An orphan left behind here is cleaned up by the next full
 // rebuild (manual "recompute now", any berth create/edit/merge/delete, or a
 // restore) — never permanent, just not instant.
+//
+// `lastSyncAt` remembers, per area, when the previous pass started: only ships heard
+// since then are re-read. The margin covers positions that reach us late (AISHub: a
+// few minutes). First pass after a boot or a full rebuild: everything.
+const lastSyncAt = new Map(); // area → epoch ms
+const LATE_POSITIONS_MS = 30 * 60 * 1000;
+
 async function syncMooringsIncremental(area) {
-  const dirty = db.getDirtyArrivalsForArea(area);
+  const startedAt = Date.now();
+  const previous = lastSyncAt.get(area);
+  const dirty = db.getDirtyArrivalsForArea(area, previous ? new Date(previous - LATE_POSITIONS_MS).toISOString() : '');
+  lastSyncAt.set(area, startedAt);
   if (!dirty.length) return [];
   const mmsis = [...new Set(dirty.map((a) => a.mmsi))];
   const existing = new Map(db.getMooringsForMmsis(area, mmsis).map((m) => [`${m.mmsi}:${m.ts}`, m]));
@@ -338,6 +348,7 @@ async function syncMooringsIncremental(area) {
     if (!c || !c.n || c.lat == null || c.lon == null) continue;
 
     if (cur) {
+      if (cur.lat === c.lat && cur.lon === c.lon) continue; // nothing moved: no write
       db.updateMooringPosition(cur.id, c.lat, c.lon);
       touched.push({ id: cur.id, lat: c.lat, lon: c.lon, berth_id: cur.berth_id });
     } else {
@@ -385,6 +396,7 @@ function characterize(members) {
 // skipSync: true → skip mooring sync (use the moorings table as-is).
 // Used post-restore when moorings were already restored from a backup.
 async function recomputeAreaFull(area, { skipSync = false } = {}) {
+  lastSyncAt.delete(area); // the next incremental pass must look at everything again
   if (!skipSync) await syncMoorings(area); // merge-based update
   const pendingNotify = [];
   db.runTransaction(() => {
@@ -492,7 +504,7 @@ async function recomputeAreaFull(area, { skipSync = false } = {}) {
   // webhook network I/O, which must never run with the write lock still held.
   for (const [prefKey, notif] of pendingNotify) notifyAreaOwners(area, prefKey, notif);
 
-  return { moorings: db.getMoorings(area).length, berths: db.getBerths(area).length };
+  return { moorings: db.countMoorings(area), berths: db.countBerths(area) };
 }
 
 // Incremental rebuild: touches only moorings that (a) have no berth yet — new
@@ -536,7 +548,7 @@ async function recomputeAreaIncremental(area, { skipSync = false } = {}) {
   const __poolMs = Date.now() - __poolT0;
   if (!pool.length) {
     if (__syncMs > 200 || __poolMs > 200) appLog.warn('PERF', `berths[${area}] incrementale: sync=${__syncMs}ms pool=${__poolMs}ms touched=${touched.length} unclustered=0`);
-    return { moorings: db.getMoorings(area).length, berths: db.getBerths(area).length };
+    return { moorings: db.countMoorings(area), berths: db.countBerths(area) };
   }
 
   const manualBerths = db.getBerths(area).filter((b) => b.manual_geom);
@@ -574,10 +586,12 @@ async function recomputeAreaIncremental(area, { skipSync = false } = {}) {
     // current centroid) instead of re-running DBSCAN over the whole area.
     const rest = pool.filter((m) => !claimed.has(m.id));
     const touchedBerths = new Set();
+    const maxLatDiff = (BERTH.CLUSTER_EPS_M / 111000) * 1.01; // eps in degrees, rounded up
     for (const m of rest) {
       let best = null;
       let bestD = Infinity;
       for (const b of autoBerths) {
+        if (Math.abs(m.lat - b.centroid_lat) > maxLatDiff) continue; // cheap test first
         const d = haversineM(m.lat, m.lon, b.centroid_lat, b.centroid_lon);
         if (d < bestD && d <= BERTH.CLUSTER_EPS_M) {
           bestD = d;
@@ -638,7 +652,7 @@ async function recomputeAreaIncremental(area, { skipSync = false } = {}) {
   }
 
   for (const [prefKey, notif] of pendingNotify) notifyAreaOwners(area, prefKey, notif);
-  return { moorings: db.getMoorings(area).length, berths: db.getBerths(area).length };
+  return { moorings: db.countMoorings(area), berths: db.countBerths(area) };
 }
 
 // A point "still fits" a berth if it's inside the manual polygon (manual

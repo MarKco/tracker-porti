@@ -78,6 +78,14 @@ La [Mappa delle zone coperte](../manuale/index.html#mappa-delle-zone-coperte) è
 
 ---
 
+## Aree degli altri utenti
+
+Nella schermata **🗺 Aree**, sotto l'elenco delle tue aree, gli amministratori trovano la sezione **Aree degli altri utenti**, ordinata dalla più grande. Per ognuna vedi chi la usa, la superficie, quante navi contiene e se il monitoraggio è attivo. In alto compare la **superficie monitorata in totale** rispetto al massimo consentito: tutte le aree di tutti gli utenti condividono lo stesso limite e lo stesso server, quindi una sola area molto grande può rallentare tutti.
+
+Con **Ferma** e **Avvia** puoi sospendere o riprendere il monitoraggio di un'area. Fermandola si ferma anche per i suoi utenti, ma lo storico resta. Modificarla o eliminarla resta possibile solo a loro.
+
+---
+
 ## Scoperta porti (per area)
 
 Il sistema individua da sé, in background, quali porti reali ricadono dentro ciascuna area monitorata. Non è solo dato interno: la **modalità fallback** (sotto) lo usa per scoprire navi che l'AIS non ha mai visto, quando un'area non riceve segnali da un po' — nella schermata **Aree** un'icona ⚠ accanto all'interruttore fallback ti avvisa se il porto di quell'area non è (ancora) risolto su MyShipTracking, e quindi quella parte della funzione non è attiva lì (il riposizionamento delle navi già note funziona comunque).
@@ -191,9 +199,11 @@ Questo copre sia le interruzioni AIS temporanee sia le **zone con copertura AIS 
 
 Il **Log attività** (vedi sopra) riporta anche ogni riposizionamento riuscito (`Fallback: posizione ShipFinder/MyShipTracking per <nave>`), con **area e — se identificabile entro qualche km — porto più vicino** tra parentesi quadre quando la nave appartiene a un'area (non per le navi seguite, che non sono legate a un'area).
 
+**Fonti sospese automaticamente**: quando una fonte esterna (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking o Global Fishing Watch) non risponde quasi mai, l'app smette di interrogarla per un'ora, poi riprova; se continua a non rispondere la pausa si allunga, fino a 12 ore. Lo vedi in Diagnostica AIS, nel riquadro **Scraping ultime 24h**, con il simbolo ⏸ e l'ora di ripresa (per Global Fishing Watch solo nel Log attività). Puoi comunque interrogarla a mano dal dettaglio di una nave.
+
 Se una sorgente viene sospesa per sospetto blocco, ricevi un **alert dedicato — solo per gli amministratori** — via notifica in-app, Telegram (attivabile/disattivabile nella scheda Impostazioni → Integrazioni esterne → Telegram, voce "sospetto ban") e un avviso nel banner di disservizio AIS quando sei loggato come admin.
 
-**L'alert "Modalità fallback attiva" può essere chiuso senza sparire del tutto**: da amministratore, chiudendo (✕) il banner in alto quando mostra il messaggio di fallback, al suo posto compare una piccola icona **ℹ gialla** accanto al titolo dell'app, in alto. Un click sull'icona riapre lo stesso alert in una finestra. La chiusura è ricordata anche ricaricando la pagina, finché resta la stessa finestra di fallback: se un'area diversa entra in fallback (o quella corrente si chiude e ne riparte una nuova), il banner completo torna a comparire una volta.
+**La modalità fallback è segnalata da un'icona, non da un banner**: finché almeno un'area è in fallback, accanto al titolo dell'app compare una piccola icona **ℹ gialla**, visibile a tutti gli utenti. Un click apre la spiegazione; agli amministratori indica anche dove trovare il dettaglio per area.
 
 > ℹ️ Il **banner di disservizio AIS** (a tutti gli utenti, quando l'intero servizio Open Waters AIS ha un problema) resta un meccanismo **separato** e invariato — vedi sopra. La modalità fallback per-area non genera notifiche proprie: è pensata per restare silenziosa anche quando è attiva di continuo su un'area con scarsa copertura.
 

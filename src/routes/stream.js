@@ -6,6 +6,7 @@ const stream = require('../services/ais-stream');
 const shipFollow = require('../services/ship-follow');
 const heatmap = require('../services/heatmap-stream');
 const aisUptime = require('../services/ais-uptime');
+const sourceBreaker = require('../services/source-breaker');
 const fallbackMode = require('../services/fallback-mode');
 const appLog = require('../services/app-log');
 const { state, BBOX_PRESETS } = require('../config');
@@ -64,6 +65,7 @@ router.get('/stream/health', requireAdmin, (req, res) => {
     follow: shipFollow.getHealth(),
     heatmap: heatmap.getHealth(),
     scrapeCounts24h: db.getScrapeCounts24h(),
+    pausedSources: sourceBreaker.getPaused(),
     fallbackMode: fallbackMode.getStatus(),
     fallbackEstimate: fallbackMode.getEstimate(),
   });

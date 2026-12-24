@@ -16,6 +16,8 @@ const { crawlShipfinder } = require('./scrapers/shipfinder');
 const { crawlMyshiptracking } = require('./scrapers/myshiptracking');
 const { crawlGfw } = require('./gfw');
 const { GFW_TOKEN } = require('../config');
+const breaker = require('./source-breaker');
+const { classifyFailure } = require('./scrapers/http');
 
 // Guards against duplicate concurrent fetches for the same ship+source.
 const inFlight = new Set();
@@ -28,6 +30,13 @@ const sourceName = (s) => SOURCE_NAME[s] || s.toUpperCase();
 // cache) — so the backfill doesn't re-hammer VF/MT for vessels they don't know.
 function alreadyResolved(mmsi, source) {
   return !!db.getScrapedData(mmsi, source) || db.hasRecentScrapeFailure(mmsi, source, SCRAPE_NEG_CACHE_DAYS);
+}
+
+// Did the SOURCE fail (block, timeout, server error, network), as opposed to
+// answering that it doesn't know this ship?
+function isSourceFailure(e) {
+  const { isBlocked, isRateLimited } = classifyFailure(e);
+  return isBlocked || isRateLimited || /HTTP (403|429|5\d\d)|timeout|timed out|deadline|ECONN|ENOTFOUND|EAI_AGAIN|socket|network/i.test(e.message);
 }
 
 async function fetchSource(ship, source) {
@@ -60,6 +69,7 @@ async function fetchSource(ship, source) {
         // GFW simply has no record for this vessel (typical for merchant ships).
         // Treat like a VF/MT 404: negative-cache it so the backfill stops asking,
         // but it's not an error — just log a quiet note and skip caching.
+        breaker.report(source, true);
         db.setScrapeFailure(ship.mmsi, source, 'non presente in GFW');
         appLog.info('GFW', appLog.t('gfw.not_found', { name: ship.ship_name || ship.mmsi }), { mmsi: ship.mmsi });
         return;
@@ -70,11 +80,13 @@ async function fetchSource(ship, source) {
       if (shipId && shipId !== ship.mt_ship_id) db.setMtShipId(ship.mmsi, shipId);
       db.setScrapedData(ship.mmsi, 'mt', data);
     }
+    breaker.report(source, true);
     db.clearScrapeFailure(ship.mmsi, source); // success → drop any stale failure marker
     db.recordScrape(source, true); // diagnostics counter (Settings → Diagnostica AIS)
     invalidateRiskCache(ship.mmsi); // newly cached flag/year/home-port may shift the score
     appLog.info('SCRAPE', appLog.t('scrape.ok', { source: sourceName(source), name: ship.ship_name || ship.mmsi }), { mmsi: ship.mmsi, imo: ship.imo_number || null });
   } catch (e) {
+    breaker.report(source, !isSourceFailure(e), sourceName(source));
     // Record the failure so the negative cache skips this ship until it expires.
     db.setScrapeFailure(ship.mmsi, source, e.message);
     db.recordScrape(source, false); // diagnostics counter
@@ -144,6 +156,12 @@ async function drain(source, q) {
     for (const mmsi of q) { // a Set also yields the entries added meanwhile
       q.delete(mmsi);
       if (!ENABLED[source]()) continue; // switched off while queued
+      const until = breaker.pausedUntil(source);
+      if (until) { // keep the queue, resume when the pause is over
+        q.add(mmsi);
+        await new Promise((r) => setTimeout(r, until - Date.now()).unref());
+        continue;
+      }
       const ship = db.getShip(mmsi); // read now: by this time the IMO is often known
       if (!ship || alreadyResolved(mmsi, source)) continue;
       if ((source === 'vf' || source === 'mt') && isAreaSilentForShip(ship)) continue;

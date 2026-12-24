@@ -45,6 +45,7 @@ const { crawlShipfinder } = require('./scrapers/shipfinder');
 const { crawlMyshiptracking, crawlPortArrivals } = require('./scrapers/myshiptracking');
 const { classifyFailure } = require('./scrapers/http');
 const { haversineM } = require('./ship-analysis');
+const breaker = require('./source-breaker');
 const {
   FOLLOW_FRESH_MS,
   SCRAPE_NEG_CACHE_DAYS,
@@ -105,8 +106,9 @@ let requestTimestamps = []; // epoch ms of requests made in the trailing hour
 // reset it on, since there's no more single global activation event.
 const tripCounters = { sf: 0, mst: 0 };
 
+// Also closed to us while source-breaker.js has it paused on the enrichment side.
 function isCircuitOpen(source) {
-  return circuit[source].open;
+  return circuit[source].open || breaker.pausedUntil(source) > 0;
 }
 
 // Called at the top of every sweep so an expired cooldown is noticed even if no

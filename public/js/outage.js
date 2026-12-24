@@ -3,22 +3,21 @@
 // The server (services/ais-uptime.js) sets `outage` on the /api/stream/status
 // payload that updateStatus() polls. We show a slim, dismissible banner only
 // when an outage is asserted AND the user is on a monitoring page — never on
-// Settings/Aree. Three independent triggers, in priority order (only the
-// highest-priority active one is shown):
-//   - `serviceDown` — the area/monitoring stream is silent AND an external
-//     Open Waters' status endpoint confirms a real outage.
-//   - `fallbackMode` — at least one area is silently scraping ShipFinder/MST
-//     instead of AIS (services/fallback-mode.js).
+// Settings/Aree. Two independent triggers, in priority order:
+//   - `serviceDown` — the area/monitoring stream is silent AND Open Waters'
+//     status endpoint confirms a real outage.
 //   - `streamIssues` — the follow and/or heatmap stream has been stuck failing
 //     to reconnect for a while (see services/ais-uptime.js — message silence is
 //     normal for those two, so they use a different, unambiguous signal).
 // Dismissal is keyed to the current issue's identity (`since` for serviceDown,
 // the sorted stream list for streamIssues), so a new/different issue re-shows
 // the banner even after the user closed a previous one — in memory only, so
-// it resets on reload. The `fallback` kind is special-cased for admins: its
-// dismissal survives reload (localStorage, keyed to fallbackMode.since) and
-// is replaced by a persistent header badge (#fallback-info-badge) that
-// reopens the same text as a modal — see applyOutageBanner().
+// it resets on reload.
+//
+// Per-area fallback (services/fallback-mode.js) never opens the banner: with
+// several small areas some of them go silent and recover all day long, so it is
+// a normal condition, not an event. It only shows the ℹ badge in the header
+// (#fallback-info-badge), which opens the explanation on click.
 
 import { el } from './dom.js';
 import { S } from './store.js';
@@ -28,7 +27,6 @@ import { closeFallbackScrapeLogIfOpen } from './fallback-scrape-log.js';
 
 const MONITORING_VIEWS = new Set(['active', 'past', 'traffico', 'followed', 'detail']);
 const STREAM_LABEL_KEY = { monitoring: 'health.streamMonitoring', follow: 'sidebar.followed', heatmap: 'settings.group.heatmap' };
-const FALLBACK_DISMISS_KEY = 'tp_fallback_dismissed_since';
 let dismissedKey = null;
 
 /** Store the latest outage verdict from the server and refresh the banner. */
@@ -41,25 +39,8 @@ export function setOutage(outage) {
 function currentIssue(o) {
   const streamIssues = o?.streamIssues || [];
   if (o?.serviceDown) return { kind: 'serviceDown', key: o.since };
-  if (o?.fallbackMode?.active) return { kind: 'fallback', key: `fallback:${o.fallbackMode.since}` };
   if (streamIssues.length) return { kind: 'streams', key: `streams:${streamIssues.join(',')}` };
   return null;
-}
-
-function fallbackDismissedSince() {
-  try {
-    return localStorage.getItem(FALLBACK_DISMISS_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function setFallbackDismissedSince(since) {
-  try {
-    localStorage.setItem(FALLBACK_DISMISS_KEY, String(since));
-  } catch {
-    /* storage unavailable (private mode, quota) — falls back to reappearing on reload */
-  }
 }
 
 // Admin-only hint pointing at the "Modalità fallback" panel (Settings →
@@ -72,10 +53,7 @@ function fallbackText() {
   return text;
 }
 
-/** Show/hide the banner from the current outage state + active view. Fallback
- *  mode (services/fallback-mode.js) can stay active a little after serviceDown
- *  clears (exit-grace hysteresis) — the banner keeps showing through that
- *  window instead of disappearing while scraping is still running. */
+/** Show/hide the banner and the fallback badge from the current state + active view. */
 export function applyOutageBanner() {
   const banner = el.outageBanner;
   if (!banner) return;
@@ -87,12 +65,9 @@ export function applyOutageBanner() {
   if (!showScrapeLog) closeFallbackScrapeLogIfOpen();
 
   const issue = currentIssue(o);
-  const isFallbackAdmin = issue?.kind === 'fallback' && S.isAdmin;
-  const fbBadgeShown = isFallbackAdmin && fallbackDismissedSince() === String(fb.since);
-  el.fallbackInfoBadge?.classList.toggle('hidden', !fbBadgeShown);
+  el.fallbackInfoBadge?.classList.toggle('hidden', !fb?.active);
 
-  const dismissed = isFallbackAdmin ? fbBadgeShown : dismissedKey === issue?.key;
-  const show = !!issue && MONITORING_VIEWS.has(S.view) && !dismissed;
+  const show = !!issue && MONITORING_VIEWS.has(S.view) && dismissedKey !== issue.key;
   if (!show) {
     banner.classList.add('hidden');
     return;
@@ -101,8 +76,6 @@ export function applyOutageBanner() {
   if (issue.kind === 'serviceDown') {
     const when = o.checkedAt ? formatTime(o.checkedAt) : '—';
     text = t('outage.banner', { state: o.monitorState || '—', time: when });
-  } else if (issue.kind === 'fallback') {
-    text = fallbackText();
   } else {
     const names = o.streamIssues.map((k) => t(STREAM_LABEL_KEY[k] || k)).join(', ');
     text = t('outage.streamBanner', { stream: names });
@@ -114,12 +87,7 @@ export function applyOutageBanner() {
 /** Wire the dismiss button and the fallback info badge. Call once at startup. */
 export function initOutageBanner() {
   el.outageBannerClose?.addEventListener('click', () => {
-    const issue = currentIssue(S.outage);
-    if (issue?.kind === 'fallback' && S.isAdmin) {
-      setFallbackDismissedSince(S.outage.fallbackMode.since);
-    } else {
-      dismissedKey = issue?.key ?? null;
-    }
+    dismissedKey = currentIssue(S.outage)?.key ?? null;
     applyOutageBanner();
   });
   el.fallbackInfoBadge?.addEventListener('click', () => {
