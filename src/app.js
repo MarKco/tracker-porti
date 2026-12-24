@@ -81,7 +81,9 @@ function createApp() {
   // unauthenticated ?lang= used to reach setUiLang() → a synchronous rewrite of
   // local.properties on every request, with no session required.
   app.use('/api', (req, res, next) => {
-    if (req.query.lang) setUiLang(req.query.lang);
+    // Admins only, as the log is: with users in two languages each request would
+    // flip it back, rewriting local.properties every time.
+    if (req.query.lang && req.realUser.role === 'admin') setUiLang(req.query.lang);
     next();
   });
 

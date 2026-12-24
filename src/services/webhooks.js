@@ -78,30 +78,23 @@ function normalize(w) {
 // target (SSRF). Normalizes IPv4-mapped IPv6 and blocks the cloud metadata range.
 // This is the real enforcement point — the hostname string check below is only a
 // fast UX pre-filter and is trivially bypassable (decimal/hex IPs, DNS rebinding).
+const blocked = new net.BlockList();
+for (const [addr, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.168.0.0', 16], ['224.0.0.0', 3],
+]) {
+  blocked.addSubnet(addr, bits, 'ipv4');
+}
+// ::/96 covers unspecified, loopback and IPv4-compatible; 64:ff9b::/96 is NAT64.
+for (const [addr, bits] of [['::', 96], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]]) {
+  blocked.addSubnet(addr, bits, 'ipv6');
+}
 function isBlockedIp(ip) {
-  if (!ip) return true;
-  let addr = String(ip);
-  const mapped = addr.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i); // IPv4-mapped IPv6
-  if (mapped) addr = mapped[1];
+  const addr = String(ip || '').split('%')[0]; // drop an IPv6 zone id
   const fam = net.isIP(addr);
-  if (fam === 4) {
-    const [a, b] = addr.split('.').map(Number);
-    if (a === 0 || a === 127 || a === 10) return true;            // this-host / loopback / private
-    if (a === 169 && b === 254) return true;                       // link-local + cloud metadata
-    if (a === 192 && b === 168) return true;                       // private
-    if (a === 172 && b >= 16 && b <= 31) return true;              // private
-    if (a === 100 && b >= 64 && b <= 127) return true;            // CGNAT
-    if (a >= 224) return true;                                     // multicast / reserved
-    return false;
-  }
-  if (fam === 6) {
-    const l = addr.toLowerCase();
-    if (l === '::' || l === '::1') return true;                    // unspecified / loopback
-    if (l.startsWith('fe80:')) return true;                        // link-local
-    if (l.startsWith('fc') || l.startsWith('fd')) return true;    // unique-local
-    return false;
-  }
-  return true; // not a valid IP literal → block
+  if (!fam) return true; // not a valid IP literal → block
+  // BlockList also matches IPv4-mapped IPv6, in any spelling (::ffff:7f00:1).
+  return blocked.check(addr, fam === 4 ? 'ipv4' : 'ipv6');
 }
 
 // A dns.lookup drop-in for http(s).request that validates EVERY resolved address
@@ -138,10 +131,7 @@ function validateUrl(url) {
   // reject obvious internal names and IP LITERALS that resolve to internal ranges
   // — isBlockedIp on a non-IP string returns true, so gate it on net.isIP(h).
   if (
-    h === 'localhost' || h === '0.0.0.0' || h.endsWith('.local') ||
-    /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
-    /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd') ||
+    h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
     (net.isIP(h) && isBlockedIp(h))
   ) {
     return 'Host interno/privato non consentito';
