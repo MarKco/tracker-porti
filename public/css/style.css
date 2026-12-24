@@ -3455,3 +3455,8 @@ html[data-theme="light"] #theme-toggle .icon-moon { display: none; }
   line-height: 1.5;
   color: var(--text-muted);
 }
+
+/* Admin: share of the AIS connection an area takes (Aree) */
+.area-load { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.area-load-bar { display: inline-block; width: 54px; height: 7px; border-radius: 4px; background: var(--border, #2a3441); overflow: hidden; }
+.area-load-bar > span { display: block; height: 100%; background: var(--accent, #3b82f6); }

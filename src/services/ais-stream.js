@@ -638,6 +638,20 @@ function getConnTrouble() {
   return { active: conn.active, connected: !!conn.wsClient, disconnectedSince: conn.disconnectedSince, reconnectLog: conn.reconnectLog };
 }
 
+// How the messages of the shared connection split between areas, since the last
+// start (counters are in memory). A message is credited to the tightest area that
+// covers it, so with nested areas the inner one gets the traffic of both.
+const startedAt = Date.now();
+function getAreaLoad() {
+  const perArea = {};
+  let total = 0;
+  for (const [key, m] of areas) {
+    perArea[key] = m.totalReceived;
+    total += m.totalReceived;
+  }
+  return { since: new Date(startedAt).toISOString(), total, perArea };
+}
+
 function getStatus() {
   const result = {};
   for (const [key, m] of areas) {
@@ -722,6 +736,7 @@ module.exports = {
   getSilenceInfo,
   getConnTrouble,
   getSubscribedAreas,
+  getAreaLoad,
   getNewShipCount,
   syncActiveStreams,
   resumeActiveStreams,

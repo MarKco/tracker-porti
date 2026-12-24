@@ -82,7 +82,9 @@ The [Coverage map](../manuale/index.en.html#coverage-map) is visible read-only t
 
 On the **🗺 Areas** screen, below the list of your own areas, administrators find the **Other users' areas** section, largest first. For each one you see who uses it, its size, how many ships it contains and whether monitoring is active. The **total monitored size** against the allowed maximum is shown at the top: all areas of all users share the same limit and the same server, so a single very large area can slow everyone down.
 
-Use **Stop** and **Start** to suspend or resume the monitoring of an area. Stopping it also stops it for its users, but the history is kept. Only they can edit or delete it.
+Use **Stop** and **Start** to suspend or resume the monitoring of an area. Stopping it also stops it for its users, but the history is kept. With 🗑 you can also **delete it with its whole history** for all its users: it asks twice, and every ship whose last position was there goes with it, even if it had also called at other areas. If you only want to lighten the server, stopping it is enough. Editing stays with the owners.
+
+The **API load** column, visible only to you and also present in your own areas list, shows how much of the AIS messages received since the server last started belongs to each area: the quickest way to tell which ones are the heaviest. Numbers restart from zero at every restart, and with areas nested inside each other the traffic goes to the smaller one.
 
 ---
 

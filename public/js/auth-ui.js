@@ -117,6 +117,7 @@ function hideAdminControls() {
   // portArrivalsReady from GET /areas for non-admins; this just hides the
   // now-empty column.
   document.getElementById('areas-col-fallback')?.style.setProperty('display', 'none');
+  document.getElementById('areas-col-load')?.style.setProperty('display', 'none');
   const adminToggles = [
     'toggle-import-vf', 'toggle-import-mt', 'toggle-import-equasis', 'toggle-import-gfw',
     'toggle-import-sanctions', 'toggle-import-sanctions-extra', 'toggle-import-psc',

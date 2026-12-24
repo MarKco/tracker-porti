@@ -55,6 +55,7 @@ router.get('/areas', (req, res) => {
   const isAdmin = req.user.role === 'admin';
   // One query for every area's live silent-fallback state, reused per row below
   // instead of recomputing it per-key.
+  const load = isAdmin ? areaLoadShares() : null;
   const areaStatuses = isAdmin ? new Map(fallbackMode.getAreaStatuses().map((a) => [a.key, a])) : null;
   const areas = myKeys
     .filter((key) => BBOX_PRESETS[key])
@@ -82,6 +83,8 @@ router.get('/areas', (req, res) => {
         entry.fallbackSilent = !!live?.silent;
         entry.fallbackSilentSince = live?.silentSince || null;
         entry.portStatus = portDiscoveryStatus(key);
+        entry.loadPct = load.pct(key);
+        entry.loadMsgs = load.msgs(key);
       }
       return entry;
     });
@@ -91,7 +94,7 @@ router.get('/areas', (req, res) => {
   const testerLimits = req.user.role === 'tester'
     ? { maxAreas: TESTER_MAX_AREAS, maxAreaKm2: TESTER_MAX_AREA_KM2 }
     : null;
-  res.json({ areas, preset: current, minAreas: 0, testerLimits });
+  res.json({ areas, preset: current, minAreas: 0, testerLimits, loadSince: load ? load.since : undefined });
 });
 
 // Download the user's area definitions as a portable JSON file (re-importable).
@@ -100,7 +103,15 @@ router.get('/areas', (req, res) => {
 // starting/stopping the monitoring: editing and deleting stay with the owners.
 const sqDeg = ([[aLat, aLon], [bLat, bLon]]) => Math.abs(bLat - aLat) * Math.abs(bLon - aLon);
 
+// Share of the AIS messages received since the last start that belong to each area.
+function areaLoadShares() {
+  const { since, total, perArea } = stream.getAreaLoad();
+  const pct = (key) => (total ? Math.round(((perArea[key] || 0) / total) * 1000) / 10 : 0);
+  return { since, total, pct, msgs: (key) => perArea[key] || 0 };
+}
+
 router.get('/areas/all', requireAdmin, (req, res) => {
+  const load = areaLoadShares();
   const owners = new Map();
   for (const o of db.getAllAreaOwners()) {
     if (!owners.has(o.area_key)) owners.set(o.area_key, []);
@@ -117,10 +128,12 @@ router.get('/areas/all', requireAdmin, (req, res) => {
       mine: own.some((o) => o.user_id === req.user.id),
       owners: own.map((o) => o.name),
       ships: db.getAreaCounts(key).ships,
+      loadPct: load.pct(key),
+      loadMsgs: load.msgs(key),
     };
   });
   const usedSqDeg = areas.reduce((sum, a) => sum + (a.active ? a.sqDeg : 0), 0);
-  res.json({ areas, usedSqDeg, maxSqDeg: AIS_MAX_AREA_SQDEG });
+  res.json({ areas, usedSqDeg, maxSqDeg: AIS_MAX_AREA_SQDEG, loadSince: load.since });
 });
 
 router.post('/areas/:key/monitoring', requireAdmin, (req, res) => {
@@ -132,6 +145,26 @@ router.post('/areas/:key/monitoring', requireAdmin, (req, res) => {
   else stream.stopStream(key);
   appLog.info('AREE', appLog.t(active ? 'areas.admin_started' : 'areas.admin_stopped', { name: BBOX_PRESETS[key].name }), { area: key });
   res.json({ ok: true, active });
+});
+
+// Delete ANY area with its whole history, whoever owns it. Wipes every ship whose
+// last position was there, so it is far heavier than stopping the monitoring.
+router.delete('/areas/:key/all', requireAdmin, (req, res) => {
+  const { key } = req.params;
+  if (!BBOX_PRESETS[key]) return res.status(404).json({ error: 'Area sconosciuta' });
+  const name = BBOX_PRESETS[key].name;
+  try {
+    const owners = db.getAreaOwners(key);
+    for (const uid of owners) db.removeUserArea(uid, key);
+    for (const uid of owners) if (uid !== req.user.id) telegram.notifyAreaMonitor(uid, 'stop', { area: name });
+    stream.removeStream(key);
+    db.deleteAll(key);
+    removeArea(key);
+    appLog.warn('AREE', appLog.t('areas.admin_deleted', { name, owners: owners.length }), { area: key, by: req.user.id });
+    res.json({ ok: true, key, owners: owners.length });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 router.get('/areas/export', (req, res) => {

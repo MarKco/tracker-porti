@@ -82,7 +82,9 @@ La [Mappa delle zone coperte](../manuale/index.html#mappa-delle-zone-coperte) è
 
 Nella schermata **🗺 Aree**, sotto l'elenco delle tue aree, gli amministratori trovano la sezione **Aree degli altri utenti**, ordinata dalla più grande. Per ognuna vedi chi la usa, la superficie, quante navi contiene e se il monitoraggio è attivo. In alto compare la **superficie monitorata in totale** rispetto al massimo consentito: tutte le aree di tutti gli utenti condividono lo stesso limite e lo stesso server, quindi una sola area molto grande può rallentare tutti.
 
-Con **Ferma** e **Avvia** puoi sospendere o riprendere il monitoraggio di un'area. Fermandola si ferma anche per i suoi utenti, ma lo storico resta. Modificarla o eliminarla resta possibile solo a loro.
+Con **Ferma** e **Avvia** puoi sospendere o riprendere il monitoraggio di un'area. Fermandola si ferma anche per i suoi utenti, ma lo storico resta. Con 🗑 puoi anche **eliminarla con tutto il suo storico** per tutti i suoi utenti: ti chiede due conferme e sparisce con lei ogni nave la cui ultima posizione era lì, anche se aveva toccato altre aree. Se vuoi solo alleggerire il server, basta fermarla. La modifica resta possibile solo ai proprietari.
+
+La colonna **Carico API**, visibile solo a te e presente anche nella lista delle tue aree, mostra quanta parte dei messaggi AIS ricevuti dall'ultimo avvio del server appartiene a ciascuna area: è il modo più rapido per capire quali sono le più pesanti. I numeri ripartono da zero a ogni riavvio, e con aree una dentro l'altra il traffico va a quella più piccola.
 
 ---
 

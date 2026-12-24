@@ -89,6 +89,14 @@ function fmtCount(n) {
   return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
 }
 
+// Admin only: share of the AIS connection this area takes (messages received since
+// the last server start). The bar is relative to the biggest area, to tell them apart.
+function loadCell(a) {
+  const pct = a.loadPct || 0;
+  const tip = t('areas.loadTip', { n: (a.loadMsgs || 0).toLocaleString() });
+  return `<span class="area-load" title="${escHtml(tip)}"><span class="area-load-bar"><span style="width:${Math.min(100, pct)}%"></span></span> ${pct.toLocaleString(undefined, { maximumFractionDigits: 1 })}%</span>`;
+}
+
 // One row per area. Port discovery (services/port-discovery.js) still runs in
 // the background per area (on creation, at boot backfill) — its results are
 // not surfaced here; see Settings → Diagnostica AIS for the manual re-run
@@ -164,6 +172,7 @@ function renderAreasList() {
           <td>${dot} ${statusTxt}</td>
           <td>${fallbackCell}</td>
           <td class="area-data-cell">${dataTxt}</td>
+          ${a.loadPct !== undefined ? `<td>${loadCell(a)}</td>` : ''}
           <td>
             ${a.fallbackEnabled !== undefined ? `<button class="btn btn-secondary btn-sm area-ports-btn" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}" title="${escHtml(t('areas.ports.button'))}">⚓</button>` : ''}
             <button class="btn btn-clear btn-sm area-del-btn" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}"${disabled} title="${escHtml(t('areas.delete'))}">🗑</button>
@@ -171,7 +180,7 @@ function renderAreasList() {
         </tr>`;
       })
       .join('') ||
-    `<tr><td colspan="8" class="empty">${t('areas.none')}</td></tr>`;
+    `<tr><td colspan="9" class="empty">${t('areas.none')}</td></tr>`;
 }
 
 // ── Ports panel (per-area port catalog: services/port-discovery.js) ──────────
@@ -405,11 +414,13 @@ async function loadOtherAreas() {
           <td>${escHtml(owners)}</td>
           <td>${t('areas.others.sqDeg', { n: fmt(a.sqDeg) })}</td>
           <td>${a.ships.toLocaleString()}</td>
+          <td>${loadCell(a)}</td>
           <td>${a.active ? '🟢 ' + t('area.active') : '⚪ ' + t('area.inactive')}</td>
-          <td><button class="btn btn-secondary btn-sm area-other-toggle" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}" data-owners="${escHtml(owners)}" data-active="${a.active ? '1' : ''}">${t(a.active ? 'areas.others.stop' : 'areas.others.start')}</button></td>
+          <td><button class="btn btn-secondary btn-sm area-other-toggle" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}" data-owners="${escHtml(owners)}" data-active="${a.active ? '1' : ''}">${t(a.active ? 'areas.others.stop' : 'areas.others.start')}</button>
+            <button class="btn btn-clear btn-sm area-other-delete" data-key="${escHtml(a.key)}" data-name="${escHtml(a.name)}" data-owners="${escHtml(owners)}" data-ships="${a.ships}" title="${escHtml(t('areas.delete'))}">🗑</button></td>
         </tr>`;
         })
-        .join('') || `<tr><td colspan="6" class="empty">${t('areas.others.none')}</td></tr>`;
+        .join('') || `<tr><td colspan="7" class="empty">${t('areas.others.none')}</td></tr>`;
     el.areasOthers.classList.remove('hidden');
   } catch (e) {
     showAlert(t('areas.others.title'), escHtml(e.message));
@@ -587,6 +598,20 @@ export function initAreas() {
   );
 
   el.areasOthersBody?.addEventListener('click', async (e) => {
+    const del = e.target.closest('.area-other-delete');
+    if (del) {
+      const { key, name, owners, ships } = del.dataset;
+      if (!confirm(t('areas.others.confirmDelete', { name, owners, ships: Number(ships).toLocaleString() }))) return;
+      if (!confirm(t('areas.others.confirmDelete2', { name }))) return;
+      del.disabled = true;
+      try {
+        await api(`/api/areas/${encodeURIComponent(key)}/all`, 'DELETE');
+      } catch (err) {
+        showAlert(t('areas.others.title'), escHtml(err.message));
+      }
+      loadAreas();
+      return;
+    }
     const btn = e.target.closest('.area-other-toggle');
     if (!btn) return;
     const { key, name, owners, active } = btn.dataset;

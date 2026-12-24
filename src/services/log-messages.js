@@ -241,6 +241,10 @@ const MESSAGES = {
     it: (p) => `Monitoraggio dell'area "${p.name}" fermato dall'amministratore`,
     en: (p) => `Monitoring of area "${p.name}" stopped by the administrator`,
   },
+  'areas.admin_deleted': {
+    it: (p) => `Area "${p.name}" eliminata con tutto lo storico dall'amministratore (utenti coinvolti: ${p.owners})`,
+    en: (p) => `Area "${p.name}" deleted with all its history by the administrator (users affected: ${p.owners})`,
+  },
   'areas.admin_started': {
     it: (p) => `Monitoraggio dell'area "${p.name}" riavviato dall'amministratore`,
     en: (p) => `Monitoring of area "${p.name}" restarted by the administrator`,
