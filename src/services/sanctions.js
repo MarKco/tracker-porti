@@ -119,10 +119,13 @@ function downloadToFile(url, dest, depth = 0) {
           reject(new Error(`HTTP ${res.statusCode}`));
           return;
         }
-        const out = fs.createWriteStream(dest);
-        out.on('error', reject);
-        out.on('finish', () => out.close(() => resolve()));
-        res.on('error', reject);
+        // Written aside: a download cut short must not replace the good list on disk.
+        const partial = `${dest}.partial`;
+        const out = fs.createWriteStream(partial);
+        const fail = (e) => { out.destroy(); fs.rm(partial, { force: true }, () => {}); reject(e); };
+        out.on('error', fail);
+        out.on('finish', () => out.close(() => fs.rename(partial, dest, (e) => (e ? fail(e) : resolve()))));
+        res.on('error', fail);
         res.pipe(out);
       }
     );

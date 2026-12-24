@@ -104,6 +104,7 @@ function getJson(url, depth = 0) {
           }
           body += c;
         });
+        res.on('error', reject); // connection dropped mid-body: 'end' never comes
         res.on('end', () => {
           if (res.statusCode === 401 || res.statusCode === 403) {
             return reject(new Error('Token GFW non valido o scaduto (HTTP ' + res.statusCode + ')'));

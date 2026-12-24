@@ -33,8 +33,8 @@ const seamarkUrl = (z, x, y) => `https://tiles.openseamap.org/seamark/${z}/${x}/
 const UA = 'tracker-porti/1.0 (+https://github.com; telegram map notifications)';
 const FETCH_TIMEOUT_MS = 8000;
 
-const TILE_TTL_MS = 6 * 60 * 60 * 1000; // decoded tiles live 6h
-const TILE_CACHE_MAX = 200; // ~262KB each → ~52MB worst case
+const TILE_TTL_MS = 6 * 60 * 60 * 1000; // tiles live 6h
+const TILE_CACHE_MAX = 200; // ~15KB each as PNG → ~3MB (decoded it was 262KB each → 52MB)
 const MAP_TTL_MS = 30 * 60 * 1000; // rendered PNGs live 30min
 const MAP_CACHE_MAX = 64; // ~180KB each → ~11MB worst case
 const RENDER_CONCURRENCY = 2; // heavy renders running at once
@@ -80,6 +80,7 @@ function fetchTileBuffer(url) {
         res.resume();
         return resolve(null);
       }
+      res.on('error', () => resolve(null)); // dropped mid-body: 'end' never comes
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve(Buffer.concat(chunks)));
@@ -96,17 +97,18 @@ function fetchTileBuffer(url) {
 // PNG ({width,height,data}) or null. The decoded object is treated as read-only
 // (blit only reads it), so it is safe to share across renders.
 async function getTile(url) {
-  const hit = tileCache.get(url);
-  if (hit) return hit;
-  const buf = await fetchTileBuffer(url);
-  if (!buf) return null;
+  let buf = tileCache.get(url);
+  if (!buf) {
+    buf = await fetchTileBuffer(url);
+    if (!buf) return null;
+  }
   let img;
   try {
     img = PNG.sync.read(buf);
   } catch {
     return null;
   }
-  tileCache.set(url, img);
+  tileCache.set(url, buf); // the PNG, not the 17x larger decoded pixels
   return img;
 }
 

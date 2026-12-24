@@ -49,6 +49,7 @@ function call(method, params = {}, timeoutMs = 10000) {
       (res) => {
         let data = '';
         res.on('data', (c) => (data += c));
+        res.on('error', reject); // connection dropped mid-body: 'end' never comes
         res.on('end', () => {
           let json;
           try {
@@ -71,6 +72,8 @@ function call(method, params = {}, timeoutMs = 10000) {
 // ── sendPhoto (multipart/form-data, for uploading a rendered PNG buffer) ──────
 // The Bot API can't fetch a photo from our NAT'd box, so we upload the bytes.
 function sendPhoto({ chat_id, photo, caption, parse_mode, reply_markup }, timeoutMs = 20000) {
+  // A file_id (string) from an earlier upload: nothing to attach, plain JSON call.
+  if (typeof photo === 'string') return call('sendPhoto', { chat_id, photo, caption, parse_mode, reply_markup }, timeoutMs);
   return new Promise((resolve, reject) => {
     const boundary = '----tgp' + crypto.randomBytes(12).toString('hex');
     const head = [];
@@ -95,6 +98,7 @@ function sendPhoto({ chat_id, photo, caption, parse_mode, reply_markup }, timeou
       (res) => {
         let data = '';
         res.on('data', (c) => (data += c));
+        res.on('error', reject); // connection dropped mid-body: 'end' never comes
         res.on('end', () => {
           let json;
           try {
@@ -613,6 +617,7 @@ async function handleCallback(cq) {
       } else {
         // Lazy require breaks the ship-follow ⇆ telegram require cycle.
         const { reacquiring } = require('./ship-follow').applyFollow(userId, mmsi, true);
+        require('./group-sync').syncFollow(userId, mmsi, true); // same as from the site
         toast = reacquiring ? T.reacquiring : T.followed;
         appLog.info('SHIP', appLog.t('ship.follow', { on: true }), { mmsi });
       }
@@ -621,6 +626,7 @@ async function handleCallback(cq) {
         toast = T.already_flagged;
       } else {
         db.setUserFlag(userId, mmsi, true);
+        require('./group-sync').syncFlag(userId, mmsi, true);
         toast = T.flagged;
         appLog.info('SHIP', appLog.t('ship.flag', { on: true }), { mmsi });
       }

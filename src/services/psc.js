@@ -91,6 +91,7 @@ function download(url, depth = 0) {
           }
           body += c;
         });
+        res.on('error', reject); // connection dropped mid-body: 'end' never comes
         res.on('end', () => resolve(body));
       }
     );

@@ -31,8 +31,13 @@ function apiLogger(req, res, next) {
   let resBody = null;
   const origJson = res.json.bind(res);
   res.json = (data) => {
-    if (captureBodies) resBody = JSON.stringify(data).slice(0, MAX_BODY);
-    return origJson(data);
+    if (!captureBodies) return origJson(data);
+    // Serialize once: the ship lists run to several MB.
+    const body = JSON.stringify(data);
+    if (body === undefined) return origJson(data);
+    resBody = body.slice(0, MAX_BODY);
+    if (!res.get('Content-Type')) res.type('json');
+    return res.send(body);
   };
 
   res.on('finish', () => {

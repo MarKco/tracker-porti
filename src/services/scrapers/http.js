@@ -94,6 +94,7 @@ function fetchHttp(url, depth = 0) {
         }
         body += chunk;
       });
+      res.on('error', reject); // connection dropped mid-body: 'end' never comes
       res.on('end', () => resolve(body));
     });
     req.on('error', reject);

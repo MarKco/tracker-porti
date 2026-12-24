@@ -116,22 +116,52 @@ function isAreaSilentForShip(ship) {
   return new Date(area.last_ais_message_at).getTime() < cutoff;
 }
 
+// Requests to each source go out one at a time, spaced: subscribing to a new area
+// surfaces hundreds of ships within a minute, and firing every lookup at once is
+// what gets an IP banned — and holds hundreds of responses in memory together.
+const SPACING_MS = 2000;
+const MAX_QUEUED = 2000; // beyond this new ships wait for the detail view / next backfill
+const queues = new Map(); // source → Set of mmsi
+
+function enqueue(mmsi, source) {
+  let q = queues.get(source);
+  const idle = !q;
+  if (idle) queues.set(source, (q = new Set()));
+  if (q.size < MAX_QUEUED) q.add(mmsi);
+  if (idle) drain(source, q).catch((e) => appLog.error('SCRAPE', `Coda ${sourceName(source)} interrotta: ${e.message}`));
+}
+
+const ENABLED = {
+  vf: () => state.importVfData,
+  mt: () => state.importMtData,
+  sf: () => state.importSfData,
+  mst: () => state.importMstData,
+  gfw: () => state.importGfw && !!GFW_TOKEN,
+};
+
+async function drain(source, q) {
+  try {
+    for (const mmsi of q) { // a Set also yields the entries added meanwhile
+      q.delete(mmsi);
+      if (!ENABLED[source]()) continue; // switched off while queued
+      const ship = db.getShip(mmsi); // read now: by this time the IMO is often known
+      if (!ship || alreadyResolved(mmsi, source)) continue;
+      if ((source === 'vf' || source === 'mt') && isAreaSilentForShip(ship)) continue;
+      await fetchSource(ship, source).catch(catchFetch(ship, source));
+      await new Promise((r) => setTimeout(r, SPACING_MS));
+    }
+  } finally {
+    queues.delete(source);
+  }
+}
+
 /**
  * Trigger background enrichment for a newly-detected ship. Queries only the
  * sources the user enabled, and only when nothing is cached yet. Returns
  * immediately (fire-and-forget) — the AIS ingestion loop is never blocked.
  */
 function enrichNewShip(mmsi) {
-  const gfwOn = state.importGfw && GFW_TOKEN;
-  const ship = db.getShip(mmsi);
-  if (!ship) return;
-  const vfMtSuspended = isAreaSilentForShip(ship);
-  if ((!state.importVfData || vfMtSuspended) && (!state.importMtData || vfMtSuspended) && !state.importSfData && !state.importMstData && !gfwOn) return;
-  if (state.importVfData && !vfMtSuspended) fetchSource(ship, 'vf').catch(catchFetch(ship, 'vf'));
-  if (state.importMtData && !vfMtSuspended) fetchSource(ship, 'mt').catch(catchFetch(ship, 'mt'));
-  if (state.importSfData) fetchSource(ship, 'sf').catch(catchFetch(ship, 'sf'));
-  if (state.importMstData) fetchSource(ship, 'mst').catch(catchFetch(ship, 'mst'));
-  if (gfwOn) fetchSource(ship, 'gfw').catch(catchFetch(ship, 'gfw'));
+  for (const source of Object.keys(ENABLED)) if (ENABLED[source]()) enqueue(mmsi, source);
 }
 
 /**
@@ -141,18 +171,14 @@ function enrichNewShip(mmsi) {
  * avoid hammering the scraper endpoints. Fire-and-forget.
  */
 async function enrichAllExisting(source) {
-  const vfOrMt = source === 'vf' || source === 'mt';
   const ships = db.getRecentShips();
   console.log(`[ENRICH:${source}] Backfill started — ${ships.length} ships to check`);
   appLog.info('SCRAPE', appLog.t('scrape.backfill_started', { source: sourceName(source) }), { navi: ships.length });
   let queued = 0;
   for (const ship of ships) {
-    if (vfOrMt && isAreaSilentForShip(ship)) continue; // that ship's area is in silent fallback
     if (alreadyResolved(ship.mmsi, source)) continue; // cached or recently failed
     queued++;
-    // stagger requests: 2 s gap between each to avoid hammering scrapers
-    await new Promise((r) => setTimeout(r, 2000));
-    fetchSource(ship, source).catch(catchFetch(ship, source)); // fire-and-forget per ship
+    enqueue(ship.mmsi, source);
   }
   console.log(`[ENRICH:${source}] Backfill queued ${queued} fetches`);
 }
@@ -166,17 +192,14 @@ async function enrichAllExisting(source) {
  */
 async function enrichActiveShips(source) {
   if (source === 'gfw' && !GFW_TOKEN) return; // no token → nothing to do
-  const vfOrMt = source === 'vf' || source === 'mt';
   const ships = db.getActiveShips(); // no area → all currently-active ships
   console.log(`[ENRICH:${source}] Active-only enrichment — ${ships.length} ships to check`);
   appLog.info('SCRAPE', appLog.t('scrape.backfill_started', { source: sourceName(source) }), { navi: ships.length });
   let queued = 0;
   for (const ship of ships) {
-    if (vfOrMt && isAreaSilentForShip(ship)) continue; // that ship's area is in silent fallback
     if (alreadyResolved(ship.mmsi, source)) continue; // cached or recently failed
     queued++;
-    await new Promise((r) => setTimeout(r, 2000));
-    fetchSource(ship, source).catch(catchFetch(ship, source)); // fire-and-forget per ship
+    enqueue(ship.mmsi, source);
   }
   console.log(`[ENRICH:${source}] Active-only enrichment queued ${queued} fetches`);
 }

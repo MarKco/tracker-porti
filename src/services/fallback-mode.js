@@ -306,7 +306,21 @@ async function sweepPortDiscovery(cutoffIso, maxUnits) {
 // a fast no-op whenever no area is silent and no followed ship is stale. Not
 // on the same timer as ais-uptime.js's 60s outage check; wired to its own
 // interval in server.js.
+// A sweep that uses the whole budget (90 paced requests) outlasts the 3-minute timer
+// that starts it: without this guard two would run at once, each spending the full
+// hourly budget.
+let sweeping = false;
 async function sweep() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    await runSweep();
+  } finally {
+    sweeping = false;
+  }
+}
+
+async function runSweep() {
   checkCircuitRecovery();
 
   const now = Date.now();

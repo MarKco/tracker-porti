@@ -37,18 +37,31 @@ function drainAlertsForUser(userId) {
   return mine.reverse();
 }
 
+// A client that stopped reading (laptop asleep, dead network) makes every write pile
+// up in memory until TCP gives up, many minutes later. Drop it: EventSource
+// reconnects on its own.
+const MAX_CLIENT_BACKLOG = 1024 * 1024;
+function sendTo(clients, payload) {
+  for (const res of clients) {
+    if (res.writableLength > MAX_CLIENT_BACKLOG) {
+      clients.delete(res);
+      res.destroy();
+    } else res.write(payload);
+  }
+}
+
 /** Push an API-log entry to every connected SSE client. */
 function broadcastLog(entry) {
   if (!entry) return; // insertLog returns null when a log write was dropped
   const payload = `data: ${JSON.stringify(entry)}\n\n`;
-  for (const res of logClients) res.write(payload);
+  sendTo(logClients, payload);
 }
 
 /** Push an application-log entry to every connected SSE client. */
 function broadcastAppLog(entry) {
   if (!appLogClients.size) return;
   const payload = `data: ${JSON.stringify(entry)}\n\n`;
-  for (const res of appLogClients) res.write(payload);
+  sendTo(appLogClients, payload);
 }
 
 /** Push a fallback-mode scrape attempt ({ts,source,mmsi,ok}) to every
@@ -56,7 +69,7 @@ function broadcastAppLog(entry) {
 function broadcastFallbackScrape(entry) {
   if (!fallbackScrapeClients.size) return;
   const payload = `data: ${JSON.stringify(entry)}\n\n`;
-  for (const res of fallbackScrapeClients) res.write(payload);
+  sendTo(fallbackScrapeClients, payload);
 }
 
 module.exports = {
