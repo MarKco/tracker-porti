@@ -47,7 +47,19 @@ const MESSAGES = {
   'ais.stream_start_manual': { it: 'Avvio stream richiesto manualmente', en: 'Stream start requested manually' },
   'ais.stream_stop_manual': { it: 'Arresto stream richiesto manualmente', en: 'Stream stop requested manually' },
   'ais.stream_connected': { it: 'Stream connesso', en: 'Stream connected' },
-  'ais.api_error': { it: 'Errore API AISStream', en: 'AISStream API error' },
+  'ais.area_limit': {
+    it: (p) => `Limite di superficie del token AIS superato (${p.max} gradi²): aree senza AIS: ${p.areas}`,
+    en: (p) => `AIS token area limit exceeded (${p.max} sq°): areas without AIS: ${p.areas}`,
+  },
+  'ais.static_failed': {
+    it: (p) => `Recupero dati statici navi (tipo, IMO, destinazione) non riuscito: ${p.error}`,
+    en: (p) => `Ship static data (type, IMO, destination) refresh failed: ${p.error}`,
+  },
+  'ais.follow_limit': {
+    it: (p) => `Limite di ${p.max} navi seguite del token AIS superato: ${p.dropped} escluse dallo stream`,
+    en: (p) => `AIS token limit of ${p.max} followed ships exceeded: ${p.dropped} left out of the stream`,
+  },
+  'ais.api_error': { it: 'Errore API Open Waters AIS', en: 'Open Waters AIS API error' },
   'ais.parse_error': { it: 'Errore di parsing messaggio', en: 'Message parse error' },
   'ais.conn_closed_reconnect': {
     it: (p) => `Connessione chiusa (code ${p.code}) — riconnessione in ${p.delaySec ?? 5}s`,
@@ -62,17 +74,17 @@ const MESSAGES = {
   },
   'ais.outage_detected': {
     it: (p) =>
-      `Possibile disservizio AISStream: nessun segnale da ${p.min} min, il monitor ${p.source === 'selfhost' ? 'self-hosted' : 'pubblico'} riporta «${p.state}»`,
+      `Possibile disservizio Open Waters AIS: nessun segnale da ${p.min} min, lo stato Open Waters riporta «${p.state}»`,
     en: (p) =>
-      `Possible AISStream outage: no signal for ${p.min} min, ${p.source === 'selfhost' ? 'self-hosted' : 'public'} monitor reports “${p.state}”`,
+      `Possible Open Waters AIS outage: no signal for ${p.min} min, Open Waters status reports “${p.state}”`,
   },
   'ais.outage_cleared': {
-    it: 'Disservizio AISStream rientrato: segnali nuovamente ricevuti',
-    en: 'AISStream outage cleared: signals received again',
+    it: 'Disservizio Open Waters AIS rientrato: segnali nuovamente ricevuti',
+    en: 'Open Waters AIS outage cleared: signals received again',
   },
   'ais.outage_check_failed': {
-    it: (p) => `Controllo stato AISStream non riuscito: ${p.error}`,
-    en: (p) => `AISStream status check failed: ${p.error}`,
+    it: (p) => `Controllo stato Open Waters AIS non riuscito: ${p.error}`,
+    en: (p) => `Open Waters AIS status check failed: ${p.error}`,
   },
 
   // ── Sanctions ──

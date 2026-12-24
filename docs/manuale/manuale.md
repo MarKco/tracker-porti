@@ -112,7 +112,7 @@ Le **navi seguite** le tieni d'occhio ovunque vadano, anche fuori dalle tue aree
 
 1. Barra laterale → **🗺 Navi seguite**.
 2. Nella barra di ricerca digita il **nome** o l'**MMSI** della nave e premi **🔍 Cerca**.
-3. Aspetta che la finestra dei risultati recuperi identità e **posizione live** (fino a ~90 s).
+3. Aspetta che la finestra dei risultati recuperi identità e **posizione live** (fino a ~7 minuti).
 4. Quando si abilita **🗺 Segui nave**, premilo: la nave entra tra le tue seguite.
 
 ![Finestra dei risultati di ricerca nave: identità, dati dalle fonti esterne e posizione live in arrivo.](images/04-risultati_ricerca_nave.png)
@@ -363,7 +363,7 @@ In cima alla sezione c'è una **barra di ricerca**: digita **nome** o **MMSI** e
 
 1. Si apre una finestra dei risultati che resta aperta mentre raccogliamo i dati. Se il nome corrisponde a più navi, scegli quella giusta.
 2. La scheda si riempie **man mano**: identità e dati da VesselFinder / MarineTraffic / Global Fishing Watch (con un'icona che indica dove è stata trovata), eventuali avvisi di **sanzioni** o **PSC**, e la **posizione live** su una mini-mappa.
-3. La posizione viene recuperata in tempo reale da AISstream: può richiedere fino a ~90 s. Se la nave non trasmette compare un avviso con **↻ Riprova**.
+3. La posizione viene recuperata in tempo reale da Open Waters AIS: può richiedere fino a ~7 minuti, perché molte posizioni arrivano a ondate ogni 5 minuti circa. Se la nave non trasmette compare un avviso con **↻ Riprova**.
 4. Quando la posizione è disponibile si abilita **🗺 Segui nave**: cliccalo per aggiungerla alle seguite.
 
 Chiudere la finestra (**Annulla**, **✕**, clic fuori o **Esc**) interrompe la ricerca senza seguire nulla.
@@ -373,7 +373,7 @@ Chiudere la finestra (**Annulla**, **✕**, clic fuori o **Esc**) interrompe la 
 Quando ri-segui una nave che era tra le **Seguite in passato** (apri il dettaglio e premi **🗺 Segui nave**), l'app la rimette **subito** tra le seguite e avvia in background la ricerca della posizione:
 
 - se la nave sta trasmettendo, resta tra le seguite e la posizione si aggiorna;
-- se entro ~90 secondi **non** trasmette, **torna tra le "Seguite in passato"** e ricevi una **notifica** di mancato ritrovamento.
+- se entro ~7 minuti **non** trasmette, **torna tra le "Seguite in passato"** e ricevi una **notifica** di mancato ritrovamento.
 
 ### 🔀 Ricerca navi per aree di transito
 
@@ -561,7 +561,7 @@ Il tab **Letture** raccoglie tutto ciò che riguarda la posizione grezza della n
 
 > I marker dell'**ultima posizione nota** ShipFinder/MyShipTracking mostrati sulla mappa seguono la **stessa finestra temporale** selezionata per la traccia (preset, intervallo personalizzato o segmento di replay): restringendo la finestra vengono mostrati solo i rilevamenti che vi ricadono, esattamente come per le posizioni AIS. Il pulsante **📍 Localizza via …** mostra comunque sempre la posizione appena recuperata.
 
-**Tabella letture** — tutte le posizioni ricevute in ordine cronologico, con colonna **Fonte** (pallino colorato + etichetta: verde = AISStream, arancione = ShipFinder, teal = MyShipTracking) per distinguere subito un dato AIS reale da un fix di backup. Naviga con **← Prec** e **Succ →**.
+**Tabella letture** — tutte le posizioni ricevute in ordine cronologico, con colonna **Fonte** (pallino colorato + etichetta: verde = AIS, arancione = ShipFinder, teal = MyShipTracking) per distinguere subito un dato AIS reale da un fix di backup. Naviga con **← Prec** e **Succ →**.
 
 - **Clicca una riga** (con posizione nota) → la nave nel replay sopra si sposta esattamente su quel punto. Comodo per vedere al volo dove si trovava la nave in un istante preciso, senza far scorrere manualmente lo slider.
 - **Icona 📄** sulla riga → apre il dato grezzo ricevuto (JSON completo). Per i semplici messaggi di posizione i campi utili sono già nella griglia; il grezzo serve soprattutto per i messaggi statici (nome, dimensioni, destinazione…).
@@ -629,6 +629,8 @@ Premi 🗑 sulla riga dell'area. **Insieme all'area viene eliminato tutto lo sto
 ![Mappa mondiale delle zone coperte: griglia colorata dal blu (pochi messaggi AIS) al rosso (molti).](images/18_mappa_zone_coperte.png)
 
 Si apre da **🌐 Mappa zone coperte**. Mostra una **mappa del mondo** dove ogni cella è colorata in base a **quanti messaggi AIS si ricevono** in quella zona: dal **blu** (pochi) al **rosso** (molti). Serve a capire a colpo d'occhio dove la copertura AIS è buona e dove ci sono "buchi".
+
+> ℹ️ La raccolta di nuovi dati è **disattivata di default**: la mappa mostra quelli già raccolti, che possono non rispecchiare la copertura attuale.
 
 Come utente puoi **aprire la mappa e vedere i dati correnti** (per te è in sola lettura). La mappa è disponibile anche **senza login** all'indirizzo `/heatmap`. L'avvio e lo stop della raccolta dati sono riservati agli amministratori.
 
@@ -745,7 +747,7 @@ Per smettere premi **Scollega** (o `/stop`). Con **Invia prova** verifichi il co
 
 ### Banner di disservizio AIS
 
-Se per alcuni minuti un monitoraggio attivo non riceve **nessun segnale AIS**, l'app verifica lo stato del servizio con un monitor di uptime indipendente. Solo se anche quello conferma il disservizio, in cima alle pagine di monitoraggio compare un avviso giallo. Se l'area è semplicemente silenziosa ma il servizio è attivo, non compare alcun avviso.
+Se per alcuni minuti un monitoraggio attivo non riceve **nessun segnale AIS**, l'app verifica lo stato del servizio presso il fornitore dei dati (Open Waters AIS). Solo se anche quello conferma il disservizio, in cima alle pagine di monitoraggio compare un avviso giallo. Se l'area è semplicemente silenziosa ma il servizio è attivo, non compare alcun avviso.
 
 Lo stesso avviso compare anche se un monitoraggio o lo stream delle **navi seguite** resta bloccato a riconnettersi ripetutamente per alcuni minuti — senza mai stabilizzarsi, anche quando ogni singolo tentativo dura solo pochi secondi (in questo caso senza bisogno di conferma esterna, perché una nostra connessione che non si stabilizza è un segnale inequivocabile). In entrambi i casi puoi chiudere l'avviso con **✕**; scompare da solo quando la connessione torna stabile.
 

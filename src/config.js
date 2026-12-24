@@ -39,7 +39,7 @@ function sanitizePropValue(v) {
 /**
  * Write a file atomically: write to a temp file and rename over the target, so a
  * crash mid-write can never leave a half-written (corrupt) config that would then
- * break the next boot (e.g. a truncated local.properties → "AIS_API_KEY missing").
+ * break the next boot (e.g. a truncated local.properties → "OPEN_WATERS_API_KEY missing").
  */
 function writeFileAtomic(file, content) {
   const tmp = `${file}.tmp-${process.pid}`;
@@ -92,36 +92,32 @@ function num(key, def) {
 }
 
 // ── Secrets / API key ────────────────────────────────────────────────────────
-const API_KEY = props.AIS_API_KEY || process.env.AIS_API_KEY;
-const API_KEY_SOURCE = props.AIS_API_KEY
+// One Open Waters AIS token serves every stream: its limits are per token (a free
+// personal token allows 2 concurrent streams — area monitoring + ship follow).
+// The old AISStream keys (AIS_API_KEY & co.) are deliberately NOT read as a
+// fallback: Open Waters would reject them, which is harder to diagnose than this.
+const API_KEY = props.OPEN_WATERS_API_KEY || process.env.OPEN_WATERS_API_KEY;
+const API_KEY_SOURCE = props.OPEN_WATERS_API_KEY
   ? 'local.properties'
-  : process.env.AIS_API_KEY
+  : process.env.OPEN_WATERS_API_KEY
     ? 'env'
     : null;
-if (!API_KEY) throw new Error('AIS_API_KEY missing: set in local.properties or env');
+if (!API_KEY) {
+  throw new Error(
+    'OPEN_WATERS_API_KEY missing: set it in local.properties or env (free token at https://openwaters.io/account). ' +
+      'The old AISStream keys are no longer used: aisstream.io shuts down on 2026-12-31.'
+  );
+}
 
-// Separate key for the admin global-coverage heatmap (services/heatmap-stream.js).
-// Optional: when absent the heatmap feature is inert (the page reports it off).
-// Isolating it from API_KEY keeps the worldwide firehose from putting the core
-// monitoring account at risk of throttling.
-const HEATMAP_API_KEY = props.HEATMAP_AIS_API_KEY || process.env.HEATMAP_AIS_API_KEY || '';
-const HEATMAP_API_KEY_SOURCE = props.HEATMAP_AIS_API_KEY
-  ? 'local.properties'
-  : process.env.HEATMAP_AIS_API_KEY
-    ? 'env'
-    : null;
+// The ship-follow stream shares the token on its own connection.
+const FOLLOW_API_KEY = API_KEY;
+const FOLLOW_API_KEY_SOURCE = 'shared';
 
-// Separate key for the ship-follow stream (services/ship-follow.js). AISstream
-// limits concurrent connections PER KEY: when follow shares API_KEY with the
-// per-area streams, the area connection holds the only slot and follow's handshake
-// is refused with 429 in a loop. Giving follow its own key sidesteps that. Optional:
-// falls back to API_KEY (original behaviour; backoff then keeps the 429 loop tame).
-const FOLLOW_API_KEY = props.FOLLOW_AIS_API_KEY || process.env.FOLLOW_AIS_API_KEY || API_KEY;
-const FOLLOW_API_KEY_SOURCE = props.FOLLOW_AIS_API_KEY
-  ? 'local.properties'
-  : process.env.FOLLOW_AIS_API_KEY
-    ? 'env'
-    : 'shared'; // reusing API_KEY
+// The worldwide coverage heatmap is OFF unless HEATMAP_ENABLED=true: a personal
+// token refuses a world-sized box, so it needs a paid World plan.
+const HEATMAP_ENABLED = appCfg.HEATMAP_ENABLED === 'true';
+const HEATMAP_API_KEY = HEATMAP_ENABLED ? API_KEY : '';
+const HEATMAP_API_KEY_SOURCE = HEATMAP_ENABLED ? 'shared' : null;
 
 // Non-secret fingerprint of an API key for logs: last 4 chars only, so two streams
 // using the same key show the same tail (handy when diagnosing per-key 429s)
@@ -185,7 +181,7 @@ const GFW_TOKEN_SOURCE = props.GLOBAL_FISHING_WATCH_TOKEN
 // ── Bounding-box presets ─────────────────────────────────────────────────────
 // Loaded from `bounding-boxes.json` so users can add/edit monitoring areas
 // without touching code. Each entry: { name, keyword, sw: [lat,lon], ne: [lat,lon] }.
-// The internal `box` shape `[[[lat,lon],[lat,lon]]]` is what AISStream expects.
+// The internal `box` shape `[[[lat,lon],[lat,lon]]]` is what the AIS stream expects.
 function loadBboxPresets(file) {
   let raw;
   try {
@@ -220,7 +216,17 @@ if (INITIAL_PRESET && !BBOX_PRESETS[INITIAL_PRESET]) {
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
-const AIS_URL = 'wss://stream.aisstream.io/v0/stream';
+// Open Waters AIS, on the endpoint that speaks aisstream.io's wire format.
+const AIS_URL = appCfg.AIS_URL || 'wss://ais.openwaters.io/v0/stream';
+// Open Waters asks clients to identify themselves as "name/version (URL or email)".
+// Without a contact its HTTP API refuses requests from 2027-02-01 (the stream is exempt).
+const AIS_USER_AGENT = appCfg.AIS_USER_AGENT || process.env.AIS_USER_AGENT || 'ais-tracker/1.0';
+// HTTP API: service status (/v1/stats) and vessel snapshots (/v1/vessels).
+const AIS_API_URL = (appCfg.AIS_API_URL || 'https://ais.openwaters.io').replace(/\/+$/, '');
+// Token limits. Exceeding either makes the server refuse the WHOLE subscription
+// and close the socket, so we trim client-side instead. 0 = unlimited (paid plan).
+const AIS_MAX_AREA_SQDEG = num('AIS_MAX_AREA_SQDEG', 400);
+const AIS_MAX_MMSI = num('AIS_MAX_MMSI', 50);
 const MSG_TYPES = [
   'PositionReport',
   'ShipStaticData',
@@ -229,10 +235,10 @@ const MSG_TYPES = [
 ];
 
 // ── Global coverage heatmap (admin-only) ─────────────────────────────────────
-// A worldwide AISStream subscription whose position reports are aggregated into a
+// A worldwide AIS subscription whose position reports are aggregated into a
 // fixed lat/lon grid (message counts per cell) to visualise where AIS coverage is
 // dense and where the holes are. See services/heatmap-stream.js. All boot-only
-// (app.config.properties); the feature also needs HEATMAP_AIS_API_KEY set.
+// (app.config.properties); the feature also needs HEATMAP_ENABLED=true.
 //   GRID_DEG    — FINEST cell size in degrees, the resolution data is bucketed at
 //                 on ingest (0.05° ≈ 5.5 km). Coarser zoom levels are derived by
 //                 aggregating fine cells up (LEVELS); you can sum fine→coarse but
@@ -260,7 +266,7 @@ const HEATMAP = {
   FLUSH_MS: num('HEATMAP_FLUSH_SEC', 10) * 1000,
   STATS_MS: num('HEATMAP_STATS_SEC', 2) * 1000,
   MSG_TYPES: ['PositionReport', 'ExtendedClassBPositionReport', 'StandardClassBPositionReport'],
-  // Whole-globe box AISStream expects as [[swLat, swLon], [neLat, neLon]].
+  // Whole-globe box the stream expects as [[swLat, swLon], [neLat, neLon]].
   WORLD_BOX: [[-90, -180], [90, 180]],
 };
 
@@ -276,30 +282,20 @@ const SCRAPE_NEG_CACHE_DAYS = num('SCRAPE_NEG_CACHE_DAYS', 3);
 const RECONNECT_DELAY_MS = num('RECONNECT_DELAY_MS', 5000);
 // Exponential-backoff ceiling for AIS reconnects, and a longer floor applied when
 // the handshake was refused with HTTP 429 (rate/connection limit). Without these a
-// 429 sends the stream into a fixed-5s reconnect loop that hammers AISstream and
+// 429 sends the stream into a fixed-5s reconnect loop that hammers the provider and
 // never recovers (the per-key connection slot stays contended). See ais-backoff.js.
 const RECONNECT_MAX_DELAY_MS = num('RECONNECT_MAX_DELAY_MS', 5 * 60 * 1000);
 const RECONNECT_429_DELAY_MS = num('RECONNECT_429_DELAY_MS', 60 * 1000);
 
 // ── AIS outage detection ──────────────────────────────────────────────────────
 // When an active stream stops receiving ship messages for AIS_OUTAGE_SILENCE_MIN
-// minutes, the app cross-checks an AISStream uptime monitor
-// (github.com/buttermilkgreen/AISStream-Uptime, MIT) via its /api/v1/status API.
-// Only when that monitor also reports the service down does the UI raise a
-// (non-blocking) disruption banner, so a genuinely quiet area never triggers a
-// false alarm. Set AIS_OUTAGE_CHECK to 'false' to disable the whole feature.
-//
-// Two monitors can be consulted, in priority order (hybrid mode):
-//   AIS_UPTIME_SELFHOST_URL — a self-hosted instance of the monitor (run it
-//     yourself, MIT-licensed). Probed first, so a healthy deployment never
-//     touches the public service. Empty (default) = no self-hosted instance.
-//   AIS_UPTIME_URL — the public monitor. Used as a fallback when the self-hosted
-//     one is unreachable, and it also reflects whether the outage is global
-//     (community-wide), not just local to us.
+// minutes, the app cross-checks Open Waters' public status endpoint. Only when
+// that also reports trouble does the UI raise a (non-blocking) disruption banner,
+// so a genuinely quiet area never triggers a false alarm. Set AIS_OUTAGE_CHECK to
+// 'false' to disable the whole feature. Keep the silence threshold above ~5 min:
+// AISHub positions (most of the Italian coverage) arrive in bursts that far apart.
 const AIS_OUTAGE_CHECK = (appCfg.AIS_OUTAGE_CHECK ?? 'true') !== 'false';
 const AIS_OUTAGE_SILENCE_MIN = num('AIS_OUTAGE_SILENCE_MIN', 10);
-const AIS_UPTIME_URL = (appCfg.AIS_UPTIME_URL || 'https://aisuptime.buttermilkgreen.fyi').replace(/\/+$/, '');
-const AIS_UPTIME_SELFHOST_URL = (appCfg.AIS_UPTIME_SELFHOST_URL || '').replace(/\/+$/, '');
 
 // ── Fallback mode (per-area, silent) ────────────────────────────────────────
 // services/fallback-mode.js scrapes ShipFinder/MyShipTracking to keep
@@ -361,7 +357,7 @@ const FOLLOW_STALE_HOURS = num('FOLLOW_STALE_HOURS', 4320);
 // How long a ship-search position lookup waits for a live AIS fix before giving
 // up (the worldwide-box subscription is dropped and the UI offers "Riprova").
 // Re-following a ship (background re-acquisition) reuses the same timeout.
-const SEARCH_LOOKUP_TIMEOUT_MS = num('SEARCH_LOOKUP_TIMEOUT_SEC', 90) * 1000;
+const SEARCH_LOOKUP_TIMEOUT_MS = num('SEARCH_LOOKUP_TIMEOUT_SEC', 420) * 1000;
 // A followed ship whose last position is newer than this is "fresh": its tight
 // follow box still covers it, so re-following needs no worldwide re-acquisition.
 // Older (or missing) → trigger a background worldwide re-acquire.
@@ -1208,6 +1204,9 @@ module.exports = {
   TELEGRAM_BOT_TOKEN_SOURCE,
   PORT,
   AIS_URL,
+  AIS_USER_AGENT,
+  AIS_MAX_AREA_SQDEG,
+  AIS_MAX_MMSI,
   MSG_TYPES,
   SOG_FERMA,
   STILL_RADIUS_M,
@@ -1220,8 +1219,7 @@ module.exports = {
   RECONNECT_429_DELAY_MS,
   AIS_OUTAGE_CHECK,
   AIS_OUTAGE_SILENCE_MIN,
-  AIS_UPTIME_URL,
-  AIS_UPTIME_SELFHOST_URL,
+  AIS_API_URL,
   AREA_SILENT_THRESHOLD_MIN,
   FALLBACK_MAX_REQ_PER_HOUR,
   FALLBACK_CIRCUIT_TRIP_COUNT,

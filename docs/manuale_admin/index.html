@@ -132,52 +132,64 @@
       </div>
       <nav id="toc">
         <ul>
-        <li><a href="#manuale-amministratore-tracker-porti">Manuale
+        <li><a href="#manuale-amministratore-tracker-porti"
+        id="toc-manuale-amministratore-tracker-porti">Manuale
         Amministratore — Tracker Porti</a>
         <ul>
-        <li><a href="#ruolo-amministratore">Ruolo amministratore</a>
+        <li><a href="#ruolo-amministratore"
+        id="toc-ruolo-amministratore">Ruolo amministratore</a>
         <ul>
-        <li><a href="#le-azioni-sulla-riga-utente">Le azioni sulla riga
+        <li><a href="#le-azioni-sulla-riga-utente"
+        id="toc-le-azioni-sulla-riga-utente">Le azioni sulla riga
         utente</a></li>
         </ul></li>
-        <li><a href="#gruppi-di-utenti">Gruppi di utenti</a></li>
-        <li><a
-        href="#mappa-delle-zone-coperte-controlli-amministratore">Mappa
+        <li><a href="#gruppi-di-utenti" id="toc-gruppi-di-utenti">Gruppi
+        di utenti</a></li>
+        <li><a href="#mappa-delle-zone-coperte-controlli-amministratore"
+        id="toc-mappa-delle-zone-coperte-controlli-amministratore">Mappa
         delle zone coperte — controlli amministratore</a></li>
-        <li><a href="#scoperta-porti-per-area">Scoperta porti (per
-        area)</a>
+        <li><a href="#scoperta-porti-per-area"
+        id="toc-scoperta-porti-per-area">Scoperta porti (per area)</a>
         <ul>
-        <li><a href="#pannello-porti-schermata-aree">Pannello Porti
-        (schermata Aree)</a></li>
+        <li><a href="#pannello-porti-schermata-aree"
+        id="toc-pannello-porti-schermata-aree">Pannello Porti (schermata
+        Aree)</a></li>
         </ul></li>
-        <li><a href="#modello-di-rischio-pesi-dei-segnali">Modello di
-        rischio (pesi dei segnali)</a></li>
-        <li><a href="#log-di-sistema">Log di sistema</a>
+        <li><a href="#modello-di-rischio-pesi-dei-segnali"
+        id="toc-modello-di-rischio-pesi-dei-segnali">Modello di rischio
+        (pesi dei segnali)</a></li>
+        <li><a href="#log-di-sistema" id="toc-log-di-sistema">Log di
+        sistema</a>
         <ul>
-        <li><a href="#log-attività">Log attività</a></li>
-        <li><a href="#log-api">Log API</a></li>
+        <li><a href="#log-attività" id="toc-log-attività">Log
+        attività</a></li>
+        <li><a href="#log-api" id="toc-log-api">Log API</a></li>
         </ul></li>
-        <li><a href="#diagnostica-ais">Diagnostica AIS</a>
+        <li><a href="#diagnostica-ais"
+        id="toc-diagnostica-ais">Diagnostica AIS</a>
         <ul>
-        <li><a href="#modalità-fallback-per-area-silenziosa">Modalità
-        fallback (per area, silenziosa)</a></li>
+        <li><a href="#modalità-fallback-per-area-silenziosa"
+        id="toc-modalità-fallback-per-area-silenziosa">Modalità fallback
+        (per area, silenziosa)</a></li>
         </ul></li>
-        <li><a href="#modifica-dei-file-di-configurazione">Modifica dei
-        file di configurazione</a>
+        <li><a href="#modifica-dei-file-di-configurazione"
+        id="toc-modifica-dei-file-di-configurazione">Modifica dei file
+        di configurazione</a>
         <ul>
-        <li><a
-        href="#local.properties-chiavi-e-segreti"><code>local.properties</code>
+        <li><a href="#local.properties-chiavi-e-segreti"
+        id="toc-local.properties-chiavi-e-segreti"><code>local.properties</code>
         — chiavi e segreti</a></li>
-        <li><a
-        href="#app.config.properties-parametri-di-funzionamento"><code>app.config.properties</code>
+        <li><a href="#app.config.properties-parametri-di-funzionamento"
+        id="toc-app.config.properties-parametri-di-funzionamento"><code>app.config.properties</code>
         — parametri di funzionamento</a></li>
-        <li><a
-        href="#bounding-boxes.json-definizione-delle-aree"><code>bounding-boxes.json</code>
+        <li><a href="#bounding-boxes.json-definizione-delle-aree"
+        id="toc-bounding-boxes.json-definizione-delle-aree"><code>bounding-boxes.json</code>
         — definizione delle aree</a></li>
         </ul></li>
-        <li><a href="#backup-ripristino-e-deploy">Backup, ripristino e
+        <li><a href="#backup-ripristino-e-deploy"
+        id="toc-backup-ripristino-e-deploy">Backup, ripristino e
         deploy</a></li>
-        <li><a href="#crediti">Crediti</a></li>
+        <li><a href="#crediti" id="toc-crediti">Crediti</a></li>
         </ul></li>
         </ul>
       </nav>
@@ -357,14 +369,15 @@
         sicurezza si <strong>spegne automaticamente</strong> se nessun
         utente è attivo per <strong>10 minuti</strong>.</p>
         <blockquote>
-        <p><strong>Attenzione:</strong> mentre la raccolta è attiva
-        l’app <strong>scarica dati da tutto il mondo</strong> in
-        continuazione (circa <strong>200–400 MB l’ora</strong>). La
-        funzione richiede una <strong>chiave AISStream di un account
-        separato</strong> (diverso da quello del monitoraggio normale),
-        impostata in <code>local.properties</code> come
-        <code>HEATMAP_AIS_API_KEY</code>. Senza quella chiave la
-        funzione resta spenta.</p>
+        <p><strong>Attenzione:</strong> la raccolta è
+        <strong>disattivata di default</strong> e il pulsante di avvio
+        non è utilizzabile. Richiede il <strong>piano World</strong> di
+        Open Waters (il token personale gratuito rifiuta una
+        sottoscrizione mondiale) e <code>HEATMAP_ENABLED=true</code> in
+        <code>app.config.properties</code>, seguito da un riavvio.
+        Mentre è attiva l’app <strong>scarica dati da tutto il
+        mondo</strong> in continuazione. A raccolta spenta la mappa
+        mostra i dati già raccolti.</p>
         </blockquote>
         <hr />
         <h2 id="scoperta-porti-per-area">Scoperta porti (per area)</h2>
@@ -610,7 +623,7 @@
         l’icona ⚠ nella schermata Aree ti avvisa quando manca).</li>
         </ul>
         <p>Questo copre sia le interruzioni AIS temporanee sia le
-        <strong>zone con copertura AISStream scarsa o assente in modo
+        <strong>zone con copertura AIS scarsa o assente in modo
         strutturale</strong> (nessun ricevitore vicino): un’area del
         genere resta “in fallback” di continuo, silenziosamente, senza
         generare alcun allarme — è il funzionamento previsto, non un
@@ -742,8 +755,8 @@
         torna a comparire una volta.</p>
         <blockquote>
         <p>ℹ️ Il <strong>banner di disservizio AIS</strong> (a tutti gli
-        utenti, quando l’intero servizio AISStream ha un problema) resta
-        un meccanismo <strong>separato</strong> e invariato — vedi
+        utenti, quando l’intero servizio Open Waters AIS ha un problema)
+        resta un meccanismo <strong>separato</strong> e invariato — vedi
         sopra. La modalità fallback per-area non genera notifiche
         proprie: è pensata per restare silenziosa anche quando è attiva
         di continuo su un’area con scarsa copertura.</p>
@@ -771,89 +784,79 @@
         <col style="width: 50%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Chiave</th>
         <th>Significato</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
-        <td><code>AIS_API_KEY</code></td>
-        <td>Chiave AISStream.io (obbligatoria) — usata dagli stream
-        delle <strong>aree di monitoraggio</strong></td>
+        <tr>
+        <td><code>OPEN_WATERS_API_KEY</code></td>
+        <td>Token di Open Waters AIS (obbligatorio): serve gli stream
+        delle <strong>aree di monitoraggio</strong> e delle <strong>navi
+        seguite</strong>. Si crea gratis su openwaters.io/account. Va
+        scritto “nudo”, <strong>senza commenti sulla stessa
+        riga</strong></td>
         </tr>
-        <tr class="even">
-        <td><code>FOLLOW_AIS_API_KEY</code></td>
-        <td>Chiave AISStream.io per lo stream delle <strong>navi
-        seguite</strong>. Meglio da un <strong>account separato</strong>
-        (vedi nota). Vuota = riusa <code>AIS_API_KEY</code></td>
-        </tr>
-        <tr class="odd">
-        <td><code>HEATMAP_AIS_API_KEY</code></td>
-        <td>Chiave di un account AISStream <strong>separato</strong>,
-        usata <strong>solo</strong> per la Mappa delle zone coperte.
-        Vuota = funzione disattivata. Va scritta “nuda”, <strong>senza
-        commenti sulla stessa riga</strong></td>
-        </tr>
-        <tr class="even">
+        <tr>
         <td><code>BBOX_PRESET</code></td>
         <td>Area mostrata all’avvio (chiave di un’area, es.
         <code>bari</code>)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_VF_DATA</code> /
         <code>IMPORT_MT_DATA</code></td>
         <td><code>true</code>/<code>false</code> — abilitano l’import
         VesselFinder / MarineTraffic</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_SF_DATA</code></td>
         <td><code>true</code>/<code>false</code> — import ShipFinder +
         posizione per ri-localizzare le navi seguite perse</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_MST_DATA</code></td>
         <td><code>true</code>/<code>false</code> — import MyShipTracking
         (seconda fonte di posizione di backup)</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_SANCTIONS</code></td>
         <td><code>true</code>/<code>false</code> — screening contro la
         lista OFAC SDN</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_SANCTIONS_EXTRA</code></td>
         <td><code>true</code>/<code>false</code> — liste UE / UK OFSI /
         ONU (solo con <code>IMPORT_SANCTIONS</code>); default
         <code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_PSC</code></td>
         <td><code>true</code>/<code>false</code> — screening Port State
         Control (bandiere Paris/Tokyo MoU + navi bandite)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_EQUASIS</code></td>
         <td><code>true</code>/<code>false</code> — lookup Equasis
         on-demand nel dettaglio nave</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>EQUASIS_USER</code> /
         <code>EQUASIS_PASSWORD</code></td>
         <td>Credenziali dell’account Equasis (registrazione gratuita su
         equasis.org)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_GFW</code></td>
         <td><code>true</code>/<code>false</code> — arricchimento Global
         Fishing Watch; <strong>default <code>true</code></strong></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>GLOBAL_FISHING_WATCH_TOKEN</code></td>
         <td>Token API (Bearer) di Global Fishing Watch. Dati gratuiti
         solo per uso non commerciale</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>ADMIN_USERNAME</code> / <code>ADMIN_EMAIL</code> /
         <code>ADMIN_PASSWORD</code></td>
         <td>Amministratore predefinito (creato all’avvio se manca).
@@ -863,13 +866,13 @@
         password debole. <strong>Cambia la password</strong> su un
         server raggiungibile da altri</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>COOKIE_SECURE</code></td>
         <td><code>true</code>/<code>false</code> — invia il cookie di
         sessione solo su HTTPS; impostare a <code>true</code> dietro
         TLS</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>SESSION_TTL_DAYS</code></td>
         <td>Durata in giorni della sessione di login. Default
         <code>30</code></td>
@@ -877,17 +880,17 @@
         </tbody>
         </table>
         <blockquote>
-        <p><strong>💡 Consigliato: tre chiavi da tre account AISStream
-        separati.</strong> AISStream limita le connessioni <strong>per
-        account, non per chiave</strong>. L’app apre tre stream
-        indipendenti — <strong>monitoraggio aree</strong>
-        (<code>AIS_API_KEY</code>), <strong>navi seguite</strong>
-        (<code>FOLLOW_AIS_API_KEY</code>) e <strong>mappa di
-        copertura</strong> (<code>HEATMAP_AIS_API_KEY</code>). Se due
-        usano chiavi dello <strong>stesso account</strong>, competono
-        per lo stesso slot e uno viene continuamente rifiutato. Dai a
-        ciascuna funzione una chiave di un <strong>account
-        dedicato</strong>.</p>
+        <p><strong>💡 Limiti del token gratuito.</strong> 2 connessioni,
+        400 gradi² di aree in totale, 50 navi seguite. Oltre i limiti
+        l’app esclude le aree più grandi e le navi silenziose da più
+        tempo, e lo segnala in <strong>Diagnostica AIS</strong>. Usa
+        <strong>un token diverso per ogni installazione</strong>
+        dell’app. L’uso commerciale, compresi siti e strumenti interni
+        di enti non profit, richiede un piano a pagamento.</p>
+        <p>Le vecchie chiavi AISStream (<code>AIS_API_KEY</code>,
+        <code>FOLLOW_AIS_API_KEY</code>,
+        <code>HEATMAP_AIS_API_KEY</code>) non sono più usate: senza
+        <code>OPEN_WATERS_API_KEY</code> l’app non si avvia.</p>
         </blockquote>
         <h3
         id="app.config.properties-parametri-di-funzionamento"><code>app.config.properties</code>
@@ -914,194 +917,207 @@
         <col style="width: 33%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Chiave</th>
         <th>Significato</th>
         <th>Default</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
+        <tr>
         <td><code>SOG_FERMA_KN</code></td>
         <td>Velocità (nodi) sotto cui una nave è “ferma”</td>
         <td><code>0.5</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>ACTIVE_WINDOW_HOURS</code></td>
         <td>Ore entro cui una nave in movimento resta tra le
         “presenti”</td>
         <td><code>6</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>PORT_WINDOW_HOURS</code></td>
         <td>Ore di permanenza tra le “presenti” per una nave in
         porto</td>
         <td><code>24</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>POLL_INTERVAL_MS</code></td>
         <td>Intervallo di aggiornamento dell’interfaccia (ms)</td>
         <td><code>300000</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AIS_OUTAGE_CHECK</code></td>
         <td>Attiva il rilevamento dei disservizi AIS</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>AIS_OUTAGE_SILENCE_MIN</code></td>
-        <td>Minuti senza segnali prima di interrogare il monitor di
-        uptime</td>
+        <td>Minuti senza segnali prima di controllare lo stato di Open
+        Waters</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="odd">
-        <td><code>AIS_UPTIME_SELFHOST_URL</code></td>
-        <td>URL di una tua istanza self-hosted del monitor (interrogata
-        per prima)</td>
-        <td><em>(vuoto)</em></td>
+        <tr>
+        <td><code>AIS_MAX_AREA_SQDEG</code></td>
+        <td>Superficie totale massima delle aree, in gradi²
+        (<code>0</code> = illimitata)</td>
+        <td><code>400</code></td>
         </tr>
-        <tr class="even">
-        <td><code>AIS_UPTIME_URL</code></td>
-        <td>URL del monitor di uptime pubblico, usato come ripiego</td>
-        <td><code>https://aisuptime.buttermilkgreen.fyi</code></td>
+        <tr>
+        <td><code>AIS_MAX_MMSI</code></td>
+        <td>Navi seguite massime nello stream (<code>0</code> =
+        illimitate)</td>
+        <td><code>50</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
+        <td><code>SEARCH_LOOKUP_TIMEOUT_SEC</code></td>
+        <td>Attesa massima della posizione quando si cerca o ri-segue
+        una nave</td>
+        <td><code>420</code></td>
+        </tr>
+        <tr>
+        <td><code>HEATMAP_ENABLED</code></td>
+        <td>Abilita la raccolta della mappa di copertura (richiede il
+        piano World)</td>
+        <td><code>false</code></td>
+        </tr>
+        <tr>
         <td><code>AREA_SILENT_THRESHOLD_MIN</code></td>
         <td>Minuti senza segnale AIS prima che un’area sia “in <a
         href="#diagnostica-ais">modalità fallback</a>”</td>
         <td><code>20</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>FALLBACK_MAX_REQ_PER_HOUR</code></td>
         <td>Tetto massimo di richieste/ora (ShipFinder+MyShipTracking
         insieme, tutte le aree) in modalità fallback</td>
         <td><code>90</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_TRIP_COUNT</code></td>
         <td>Fallimenti 403/429 (su navi distinte) che sospendono una
         sorgente</td>
         <td><code>5</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_TRIP_WINDOW_MIN</code></td>
         <td>Finestra temporale entro cui contare quei fallimenti</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_COOLDOWN_MIN</code></td>
         <td>Minuti di sospensione di una sorgente dopo un sospetto
         blocco</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>MAX_READINGS_PER_TYPE</code></td>
         <td>Numero massimo di letture conservate per tipo di
         messaggio</td>
         <td><code>10000</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_CLUSTER_EPS_M</code></td>
         <td>Raggio di clustering attracchi → banchine (metri)</td>
         <td><code>80</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>BERTH_MIN_PTS</code></td>
         <td>Attracchi minimi vicini per formare una banchina</td>
         <td><code>3</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_MIN_MOORINGS</code></td>
         <td>Attracchi minimi prima di caratterizzare una banchina</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>BERTH_DOMINANT_PCT</code></td>
         <td>Percentuale che una categoria deve superare per dare il nome
         alla banchina</td>
         <td><code>60</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_RECOMPUTE_MIN</code></td>
         <td>Minuti tra un ricalcolo automatico delle banchine e il
         successivo</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>HEATMAP_GRID_DEG</code></td>
         <td>Dimensione delle celle della mappa di copertura, in gradi
         (~28 km)</td>
         <td><code>0.25</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>HEATMAP_FLUSH_SEC</code></td>
         <td>Ogni quanti secondi i conteggi vengono scritti su disco</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>GROUP_ACTIVITY_LOG_RETENTION_DAYS</code></td>
         <td>Giorni di retention del log delle azioni di gruppo (vedi
         sopra)</td>
         <td><code>90</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_STOP_MIN_H</code></td>
         <td>Ore di permanenza minime perché una visita in area conti
         come <strong>sosta</strong> e non come semplice attraversamento
         (ricerca per aree di transito e notifica cambio area)</td>
         <td><code>3</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_STOP_MAX_SOG_KN</code></td>
         <td>Velocità minima osservata sotto cui la nave è considerata
         davvero ferma (solo per le visite recenti, con posizioni ancora
         in archivio)</td>
         <td><code>0.5</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_MIN_KN</code></td>
         <td>Velocità media minima implicita di una traversata diretta
         fra due aree: sotto questa, il tempo trascorso è considerato
         troppo lungo</td>
         <td><code>4</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_MIN_SLACK_H</code></td>
         <td>Soglia minima del limite temporale, per non penalizzare le
         aree vicine</td>
         <td><code>12</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_MAX_GAP_DAYS</code></td>
         <td>Tetto massimo del limite temporale, qualunque sia la
         distanza</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_MAX_ROWS</code></td>
         <td>Numero massimo di navi restituite da una ricerca per aree di
         transito</td>
         <td><code>500</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AREA_CHANGE_REQUIRE_STOP</code></td>
         <td>Notifica cambio area solo se la nave ha
         <strong>sostato</strong> nell’area di partenza</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>AREA_CHANGE_REQUIRE_PLAUSIBLE_TIME</code></td>
         <td>Notifica cambio area solo se lo scalo di partenza è
         abbastanza recente da spiegare l’arrivo</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AREA_CHANGE_SKIP_OVERLAPPING</code></td>
         <td>Nessuna notifica cambio area fra due aree le cui bbox si
         sovrappongono</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>RISK_*</code></td>
         <td>Pesi e soglie dello score di rischio (vedi commenti nel
         file)</td>
@@ -1118,39 +1134,39 @@
         iniziale; in tal caso <strong>riavvia</strong> l’app.</p>
         <p>Ogni area:</p>
         <div class="sourceCode" id="cb1"><pre
-        class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="er">&quot;bari&quot;:</span> <span class="fu">{</span> <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Porto di Bari&quot;</span><span class="fu">,</span> <span class="dt">&quot;keyword&quot;</span><span class="fu">:</span> <span class="st">&quot;BARI&quot;</span><span class="fu">,</span> <span class="dt">&quot;sw&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">40.95</span><span class="ot">,</span> <span class="fl">16.60</span><span class="ot">]</span><span class="fu">,</span> <span class="dt">&quot;ne&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">41.30</span><span class="ot">,</span> <span class="fl">17.10</span><span class="ot">]</span> <span class="fu">}</span></span></code></pre></div>
+        class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="st">&quot;bari&quot;</span><span class="er">:</span> <span class="fu">{</span> <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Porto di Bari&quot;</span><span class="fu">,</span> <span class="dt">&quot;keyword&quot;</span><span class="fu">:</span> <span class="st">&quot;BARI&quot;</span><span class="fu">,</span> <span class="dt">&quot;sw&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">40.95</span><span class="ot">,</span> <span class="fl">16.60</span><span class="ot">]</span><span class="fu">,</span> <span class="dt">&quot;ne&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">41.30</span><span class="ot">,</span> <span class="fl">17.10</span><span class="ot">]</span> <span class="fu">}</span></span></code></pre></div>
         <table>
         <colgroup>
         <col style="width: 50%" />
         <col style="width: 50%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Campo</th>
         <th>Significato</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
+        <tr>
         <td>chiave (<code>bari</code>)</td>
         <td>Identificatore interno dell’area (usato anche da
         <code>BBOX_PRESET</code>)</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>name</code></td>
         <td>Nome mostrato nell’interfaccia</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>keyword</code></td>
         <td>(Facoltativa, può essere <code>null</code>) filtra le “Navi
         attese” per destinazione</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>sw</code></td>
         <td>Angolo Sud-Ovest <code>[lat, lon]</code> in gradi
         decimali</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>ne</code></td>
         <td>Angolo Nord-Est <code>[lat, lon]</code> in gradi
         decimali</td>
@@ -1201,18 +1217,14 @@
         </ul>
         <hr />
         <h2 id="crediti">Crediti</h2>
-        <p>Il rilevamento dei disservizi AIS (il banner di disservizio)
-        si appoggia al progetto <strong><a
-        href="https://github.com/buttermilkgreen/AISStream-Uptime">AISStream-Uptime</a></strong>
-        di buttermilkgreen, un monitor di uptime per il servizio
-        AISStream. L’app non ne incorpora il codice: consulta soltanto
-        la API pubblica della sua istanza ospitata
-        (<code>https://aisuptime.buttermilkgreen.fyi</code>) per capire
-        se l’eventuale silenzio dei dati dipende da un guasto del
-        servizio o semplicemente da un’area poco trafficata. Il progetto
-        è open source (licenza MIT) e puoi <strong>ospitarlo tu
-        stesso</strong>: indica l’URL della tua istanza in
-        <code>AIS_UPTIME_SELFHOST_URL</code>.</p>
+        <p>I dati AIS provengono da <strong><a
+        href="https://openwaters.io/ais/">Open Waters AIS</a></strong>,
+        che aggrega <strong><a
+        href="https://www.aishub.net">AISHub</a></strong>, ricevitori
+        volontari ed enti costieri nordici; l’attribuzione è mostrata su
+        ogni mappa. Quando un monitoraggio resta silenzioso, l’app legge
+        lo stato pubblico di Open Waters per capire se dipende da un
+        guasto del servizio o da un’area poco trafficata.</p>
       </div>
     </main>
   </div>

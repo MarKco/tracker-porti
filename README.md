@@ -8,7 +8,7 @@
   <b>Real-time AIS vessel tracking, risk scoring and port analytics for one or more geographic areas.</b>
 </p>
 
-Tracker Porti connects to [AISStream.io](https://aisstream.io), collects the AIS messages that ships broadcast, analyses them, computes a **risk score** (potential weapons transport) for every vessel, and shows everything on interactive maps and tables. It enriches vessel data from external sources (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking, Equasis, Global Fishing Watch), screens against **sanctions** lists (OFAC / EU / UK / UN) and **Port State Control** (Paris/Tokyo MoU), and can send notifications in-app, to Telegram, or to outbound webhooks.
+Tracker Porti connects to [Open Waters AIS](https://openwaters.io/ais/), collects the AIS messages that ships broadcast, analyses them, computes a **risk score** (potential weapons transport) for every vessel, and shows everything on interactive maps and tables. It enriches vessel data from external sources (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking, Equasis, Global Fishing Watch), screens against **sanctions** lists (OFAC / EU / UK / UN) and **Port State Control** (Paris/Tokyo MoU), and can send notifications in-app, to Telegram, or to outbound webhooks.
 
 Areas are added and removed at runtime — no restart, no code changes — so the app works for any port.
 
@@ -32,13 +32,13 @@ Areas are added and removed at runtime — no restart, no code changes — so th
 ```bash
 git clone <repo-url> && cd tracker-porti
 npm install
-cp local.properties.example local.properties   # then set at least AIS_API_KEY
+cp local.properties.example local.properties   # then set at least OPEN_WATERS_API_KEY
 npm start                                        # → http://localhost:3000
 ```
 
 Development with auto-reload: `npm run dev`. Lint / format: `npm run lint` / `npm run format`.
 
-You need a free [AISStream.io](https://aisstream.io) API key in `local.properties` (`AIS_API_KEY`). See the technical docs below for all configuration keys and the recommendation to use **separate AISStream accounts** for the area / follow / heatmap streams.
+You need an [Open Waters AIS](https://openwaters.io/account) token in `local.properties` (`OPEN_WATERS_API_KEY`), free for non-commercial use. See the technical docs below for all configuration keys and the token's limits.
 
 ## 📚 Documentation
 

@@ -7,9 +7,9 @@
 // every check from `areas.last_ais_message_at` (stamped by ais-stream.js on
 // every real message), never a persisted state machine. This is intentionally
 // decoupled from the GLOBAL outage detector (ais-uptime.js): that one only
-// notifies admins/users about a service-wide AISStream problem now, it no
+// notifies admins/users about a service-wide Open Waters problem now, it no
 // longer switches any scraping on or off. An area can be silently in fallback
-// (poor/no AISStream coverage for that specific spot) with zero global outage,
+// (poor/no Open Waters coverage for that specific spot) with zero global outage,
 // and vice versa.
 //
 // While an area is silent, this module:

@@ -1561,7 +1561,7 @@ pre {
 
 /* Scraping counters live in their own boxed section, set apart from the
    live AIS-stream diagnostics above (different data source: vendor scrapes,
-   not the aisstream.io feed). */
+   not the Open Waters feed). */
 .health-section {
   margin-top: 1.25rem;
   padding: 1rem;

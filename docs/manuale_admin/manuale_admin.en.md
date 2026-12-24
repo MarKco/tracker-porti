@@ -74,7 +74,7 @@ The [Coverage map](../manuale/index.en.html#coverage-map) is visible read-only t
 
 **How collection works:** once started, it runs **in the background** on the server — even if no one has the page open — until an administrator stops it. It resumes on its own after a server restart. As a safety measure, it **automatically shuts off** if no user has been active for **10 minutes**.
 
-> **Warning:** while collection is active, the app **downloads data from the whole world** continuously (roughly **200–400 MB per hour**). The feature requires an **AISStream key from a separate account** (different from the one used for regular monitoring), set in `local.properties` as `HEATMAP_AIS_API_KEY`. Without that key, the feature stays off.
+> **Warning:** collection is **off by default** and the start button cannot be used. It requires the Open Waters **World plan** (the free personal token refuses a worldwide subscription) and `HEATMAP_ENABLED=true` in `app.config.properties`, followed by a restart. While active, the app **downloads data from the whole world** continuously. With collection off, the map shows previously collected data.
 
 ---
 
@@ -165,7 +165,7 @@ Fallback mode is **not a single switch for the whole site**: every monitored are
 - **relocates** already-known ships via scraping on **ShipFinder** and **MyShipTracking** (the only two external sources that provide coordinates);
 - **discovers** ships AIS never saw at all, by querying the area's port arrivals/departures on MyShipTracking — this only works if the area has a recognized, resolved port (see [Port discovery](#port-discovery-per-area) above; the ⚠ icon on the Areas screen warns you when it's missing).
 
-This covers both temporary AIS outages and **zones with structurally poor or absent AISStream coverage** (no nearby receiver): such an area stays "in fallback" continuously, silently, without raising any alarm — that's the intended behavior, not a malfunction.
+This covers both temporary AIS outages and **zones with structurally poor or absent AIS coverage** (no nearby receiver): such an area stays "in fallback" continuously, silently, without raising any alarm — that's the intended behavior, not a malfunction.
 
 ![Areas — Fallback column: on/off toggle, ⚡ force toggle, and a live status label with port badge.](images/31-aree-fallback-toggle.png)
 
@@ -195,7 +195,7 @@ If a source is paused for suspected blocking, you get a dedicated alert — **ad
 
 **The "Fallback mode active" alert can be closed without disappearing for good**: as an administrator, closing (✕) the banner at the top while it shows the fallback message replaces it with a small yellow **ℹ icon** next to the app title, at the top. Clicking the icon reopens the same alert in a window. The dismissal is remembered even after reloading the page, as long as it's the same fallback window: if a different area goes into fallback (or the current one clears and a new one starts), the full banner shows up once again.
 
-> ℹ️ The **AIS outage banner** (shown to every user, when the whole AISStream service has a problem) remains a **separate**, unchanged mechanism — see above. Per-area fallback mode raises no notifications of its own: it's designed to stay silent even while continuously active on a poorly-covered area.
+> ℹ️ The **AIS outage banner** (shown to every user, when the whole Open Waters AIS service has a problem) remains a **separate**, unchanged mechanism — see above. Per-area fallback mode raises no notifications of its own: it's designed to stay silent even while continuously active on a poorly-covered area.
 
 ---
 
@@ -209,9 +209,7 @@ Contains the API key and initial preferences. Format `KEY=value`, one per line. 
 
 | Key | Meaning |
 |---|---|
-| `AIS_API_KEY` | AISStream.io key (required) — used by the **monitoring areas'** streams |
-| `FOLLOW_AIS_API_KEY` | AISStream.io key for the **followed ships** stream. Best from a **separate account** (see note). Empty = reuses `AIS_API_KEY` |
-| `HEATMAP_AIS_API_KEY` | Key of a **separate** AISStream account, used **only** for the Coverage map. Empty = feature disabled. Must be written "bare", **with no comments on the same line** |
+| `OPEN_WATERS_API_KEY` | Open Waters AIS token (required): serves both the **monitoring areas'** and the **followed ships'** streams. Create it for free at openwaters.io/account. Must be written "bare", **with no comments on the same line** |
 | `BBOX_PRESET` | Area shown at startup (an area's key, e.g. `bari`) |
 | `IMPORT_VF_DATA` / `IMPORT_MT_DATA` | `true`/`false` — enable VesselFinder / MarineTraffic import |
 | `IMPORT_SF_DATA` | `true`/`false` — ShipFinder import + position to re-locate lost followed ships |
@@ -227,7 +225,9 @@ Contains the API key and initial preferences. Format `KEY=value`, one per line. 
 | `COOKIE_SECURE` | `true`/`false` — sends the session cookie only over HTTPS; set to `true` behind TLS |
 | `SESSION_TTL_DAYS` | Login session length in days. Default `30` |
 
-> **💡 Recommended: three keys from three separate AISStream accounts.** AISStream limits connections **per account, not per key**. The app opens three independent streams — **area monitoring** (`AIS_API_KEY`), **followed ships** (`FOLLOW_AIS_API_KEY`), and **coverage map** (`HEATMAP_AIS_API_KEY`). If two use keys from the **same account**, they compete for the same slot and one keeps getting rejected. Give each feature a key from a **dedicated account**.
+> **💡 Free token limits.** 2 connections, 400 sq° of areas in total, 50 followed ships. Beyond the limits the app leaves out the largest areas and the ships silent for longest, and reports it in **AIS Diagnostics**. Use **a different token for each installation** of the app. Commercial use, including a nonprofit's website or internal tool, requires a paid plan.
+>
+> The old AISStream keys (`AIS_API_KEY`, `FOLLOW_AIS_API_KEY`, `HEATMAP_AIS_API_KEY`) are no longer used: without `OPEN_WATERS_API_KEY` the app does not start.
 
 ### `app.config.properties` — operating parameters
 
@@ -242,9 +242,11 @@ Contains thresholds and parameters (time windows, radii, retention, berths, scor
 | `PORT_WINDOW_HOURS` | Hours a ship in port stays among the "current" ones | `24` |
 | `POLL_INTERVAL_MS` | Interface refresh interval (ms) | `300000` |
 | `AIS_OUTAGE_CHECK` | Enables AIS outage detection | `true` |
-| `AIS_OUTAGE_SILENCE_MIN` | Minutes without signals before querying the uptime monitor | `10` |
-| `AIS_UPTIME_SELFHOST_URL` | URL of your own self-hosted uptime monitor instance (queried first) | _(empty)_ |
-| `AIS_UPTIME_URL` | URL of the public uptime monitor, used as a fallback | `https://aisuptime.buttermilkgreen.fyi` |
+| `AIS_OUTAGE_SILENCE_MIN` | Minutes without signals before checking Open Waters' status | `10` |
+| `AIS_MAX_AREA_SQDEG` | Maximum total size of the areas, in sq° (`0` = unlimited) | `400` |
+| `AIS_MAX_MMSI` | Maximum followed ships in the stream (`0` = unlimited) | `50` |
+| `SEARCH_LOOKUP_TIMEOUT_SEC` | Maximum wait for a position when searching or re-following a ship | `420` |
+| `HEATMAP_ENABLED` | Enables coverage map collection (requires the World plan) | `false` |
 | `AREA_SILENT_THRESHOLD_MIN` | Minutes without AIS signal before an area is "in [fallback mode](#ais-diagnostics)" | `20` |
 | `FALLBACK_MAX_REQ_PER_HOUR` | Max requests/hour (ShipFinder+MyShipTracking combined, all areas) in fallback mode | `90` |
 | `FALLBACK_CIRCUIT_TRIP_COUNT` | 403/429 failures (across distinct ships) that pause a source | `5` |
@@ -306,4 +308,4 @@ From **⚙ Settings → Backup** (visible only to administrators) you **download
 
 ## Credits
 
-AIS outage detection (the outage banner) relies on the **[AISStream-Uptime](https://github.com/buttermilkgreen/AISStream-Uptime)** project by buttermilkgreen, an uptime monitor for the AISStream service. The app doesn't embed its code: it only queries the public API of its hosted instance (`https://aisuptime.buttermilkgreen.fyi`) to figure out whether a data silence is due to a service outage or simply a quiet area. The project is open source (MIT license) and you can **self-host it**: point `AIS_UPTIME_SELFHOST_URL` at your own instance's URL.
+AIS data comes from **[Open Waters AIS](https://openwaters.io/ais/)**, which aggregates **[AISHub](https://www.aishub.net)**, volunteer receivers and Nordic coastal authorities; attribution is shown on every map. When a monitoring session goes silent, the app reads Open Waters' public status to tell a service outage from a quiet area.

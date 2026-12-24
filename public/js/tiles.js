@@ -7,6 +7,9 @@ import { S } from './store.js';
 
 export const OSM_TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+// Credit required by the licences of the AIS data shown on every map.
+export const AIS_ATTR =
+  'AIS: <a href="https://openwaters.io/ais/">Open Waters AIS</a>, <a href="https://www.aishub.net">AISHub</a>';
 
 const SEAMARK_TILES = 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png';
 const SEAMARK_ATTR = '© <a href="https://www.openseamap.org">OpenSeaMap</a>';
@@ -19,7 +22,7 @@ const seamarkLayers = new Map();
 // only when S.showOpenSeaMap is on). The seamark layer is registered for later
 // toggling. Call this in every map's init in place of the bare L.tileLayer.
 export function addBaseLayers(map, maxZoom = 19) {
-  L.tileLayer(OSM_TILES, { attribution: OSM_ATTR, maxZoom }).addTo(map);
+  L.tileLayer(OSM_TILES, { attribution: `${OSM_ATTR} | ${AIS_ATTR}`, maxZoom }).addTo(map);
   const sea = L.tileLayer(SEAMARK_TILES, { attribution: SEAMARK_ATTR, maxZoom: 18, opacity: 0.9 });
   seamarkLayers.set(map, sea);
   if (S.showOpenSeaMap) sea.addTo(map);

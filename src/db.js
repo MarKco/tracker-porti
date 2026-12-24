@@ -540,7 +540,7 @@ for (const col of ['notif_muted INTEGER NOT NULL DEFAULT 0']) {
   }
 }
 
-// "Follow" (segui) — track a ship across the open sea via a dedicated AISstream
+// "Follow" (segui) — track a ship across the open sea via a dedicated AIS stream
 // connection with a small bounding box around its last known position. `followed`
 // is the live flag; follow_started_at marks the first time it was ever followed
 // (so a now-unfollowed ship with a non-null start still shows in the "passate"
@@ -1810,6 +1810,42 @@ const upsertShipStmt = db.prepare(`
     eta = COALESCE(excluded.eta, ships.eta),
     last_area = excluded.last_area
 `);
+
+// Static data only, for ships already known (see services/static-backfill.js). The
+// WHERE skips no-op writes, so `changes` tells which ships really changed.
+const STATIC_COLS = {
+  ship_name: 'name',
+  ship_type: 'type',
+  destination: 'destination',
+  max_draught: 'draught',
+  call_sign: 'callsign',
+  imo_number: 'imo',
+  dim_bow: 'to_bow',
+  dim_stern: 'to_stern',
+  dim_port: 'to_port',
+  dim_starboard: 'to_starboard',
+  eta: 'eta',
+};
+const updateShipStaticStmt = db.prepare(
+  `UPDATE ships SET ${Object.keys(STATIC_COLS).map((c) => `${c} = COALESCE($${c}, ${c})`).join(', ')}
+   WHERE mmsi = $mmsi AND (${Object.keys(STATIC_COLS).map((c) => `($${c} IS NOT NULL AND ${c} IS NOT $${c})`).join(' OR ')})`
+);
+
+/** Apply provider vessel records (Open Waters property names). Returns the MMSIs changed. */
+function updateShipStatics(vessels) {
+  const changed = [];
+  db.transaction(() => {
+    for (const v of vessels) {
+      const params = { $mmsi: v.mmsi };
+      for (const [col, prop] of Object.entries(STATIC_COLS)) {
+        const val = typeof v[prop] === 'string' ? v[prop].trim() : v[prop];
+        params[`$${col}`] = val || null; // 0 and '' mean "not available" in AIS
+      }
+      if (updateShipStaticStmt.run(params).changes) changed.push(v.mmsi);
+    }
+  })();
+  return changed;
+}
 
 // Minimal master row for a ship we follow but have NEVER seen via AIS (followed
 // from a ShipFinder/MyShipTracking scrape fix). last_seen_at is an epoch sentinel
@@ -4097,6 +4133,7 @@ module.exports = {
   getUserPastFollowedShips,
   getUserFollowedMmsis,
   getAllFollowedPositions,
+  updateShipStatics,
   getFollowersOf,
   getUsersSeeingPoint,
   getUsersFlagging,

@@ -208,7 +208,7 @@ router.patch('/areas/:key', (req, res) => {
       }
     }
     const area = updateArea(key, { name, keyword, sw, ne });
-    // A moved box must reach AISStream: startStream on an already-active area
+    // A moved box must reach Open Waters: startStream on an already-active area
     // just re-sends the (now different) shared subscription.
     if (area.boxChanged && stream.isActive(key)) stream.startStream(key);
     groupSync.notifyAreaEdit(req.user.id, key); // tell every other owner of this area

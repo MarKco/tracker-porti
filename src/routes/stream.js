@@ -54,7 +54,7 @@ router.get('/stream/status', (req, res) => {
 // admins — only ever called from the admin-gated "Diagnostica AIS" tab anyway.
 router.get('/stream/health', requireAdmin, (req, res) => {
   const area = req.query.area || state.preset;
-  // Three independent AISStream keys/accounts, each its own connection. Report all
+  // Three independent AIS streams, each its own connection. Report all
   // three so the panel can show per-key health side by side (monitoring, follow,
   // heatmap). Monitoring stays at the top level too for backward compatibility.
   const monitoring = stream.getHealth(area);

@@ -132,51 +132,62 @@
       </div>
       <nav id="toc">
         <ul>
-        <li><a href="#administrator-manual-tracker-porti">Administrator
-        Manual — Tracker Porti</a>
+        <li><a href="#administrator-manual-tracker-porti"
+        id="toc-administrator-manual-tracker-porti">Administrator Manual
+        — Tracker Porti</a>
         <ul>
-        <li><a href="#administrator-role">Administrator role</a>
+        <li><a href="#administrator-role"
+        id="toc-administrator-role">Administrator role</a>
         <ul>
-        <li><a href="#actions-on-a-user-row">Actions on a user
-        row</a></li>
+        <li><a href="#actions-on-a-user-row"
+        id="toc-actions-on-a-user-row">Actions on a user row</a></li>
         </ul></li>
-        <li><a href="#user-groups">User groups</a></li>
-        <li><a href="#coverage-map-administrator-controls">Coverage map
-        — administrator controls</a></li>
-        <li><a href="#port-discovery-per-area">Port discovery (per
-        area)</a>
+        <li><a href="#user-groups" id="toc-user-groups">User
+        groups</a></li>
+        <li><a href="#coverage-map-administrator-controls"
+        id="toc-coverage-map-administrator-controls">Coverage map —
+        administrator controls</a></li>
+        <li><a href="#port-discovery-per-area"
+        id="toc-port-discovery-per-area">Port discovery (per area)</a>
         <ul>
-        <li><a href="#ports-panel-areas-screen">Ports panel (Areas
+        <li><a href="#ports-panel-areas-screen"
+        id="toc-ports-panel-areas-screen">Ports panel (Areas
         screen)</a></li>
         </ul></li>
-        <li><a href="#risk-model-signal-weights">Risk model (signal
+        <li><a href="#risk-model-signal-weights"
+        id="toc-risk-model-signal-weights">Risk model (signal
         weights)</a></li>
-        <li><a href="#system-logs">System logs</a>
+        <li><a href="#system-logs" id="toc-system-logs">System logs</a>
         <ul>
-        <li><a href="#activity-log">Activity log</a></li>
-        <li><a href="#api-log">API log</a></li>
+        <li><a href="#activity-log" id="toc-activity-log">Activity
+        log</a></li>
+        <li><a href="#api-log" id="toc-api-log">API log</a></li>
         </ul></li>
-        <li><a href="#ais-diagnostics">AIS diagnostics</a>
+        <li><a href="#ais-diagnostics" id="toc-ais-diagnostics">AIS
+        diagnostics</a>
         <ul>
-        <li><a href="#fallback-mode-per-area-silent">Fallback mode (per
-        area, silent)</a></li>
+        <li><a href="#fallback-mode-per-area-silent"
+        id="toc-fallback-mode-per-area-silent">Fallback mode (per area,
+        silent)</a></li>
         </ul></li>
-        <li><a href="#editing-configuration-files">Editing configuration
+        <li><a href="#editing-configuration-files"
+        id="toc-editing-configuration-files">Editing configuration
         files</a>
         <ul>
-        <li><a
-        href="#local.properties-keys-and-secrets"><code>local.properties</code>
+        <li><a href="#local.properties-keys-and-secrets"
+        id="toc-local.properties-keys-and-secrets"><code>local.properties</code>
         — keys and secrets</a></li>
-        <li><a
-        href="#app.config.properties-operating-parameters"><code>app.config.properties</code>
+        <li><a href="#app.config.properties-operating-parameters"
+        id="toc-app.config.properties-operating-parameters"><code>app.config.properties</code>
         — operating parameters</a></li>
-        <li><a
-        href="#bounding-boxes.json-area-definitions"><code>bounding-boxes.json</code>
+        <li><a href="#bounding-boxes.json-area-definitions"
+        id="toc-bounding-boxes.json-area-definitions"><code>bounding-boxes.json</code>
         — area definitions</a></li>
         </ul></li>
-        <li><a href="#backup-restore-and-deploy">Backup, restore, and
+        <li><a href="#backup-restore-and-deploy"
+        id="toc-backup-restore-and-deploy">Backup, restore, and
         deploy</a></li>
-        <li><a href="#credits">Credits</a></li>
+        <li><a href="#credits" id="toc-credits">Credits</a></li>
         </ul></li>
         </ul>
       </nav>
@@ -347,14 +358,15 @@
         it <strong>automatically shuts off</strong> if no user has been
         active for <strong>10 minutes</strong>.</p>
         <blockquote>
-        <p><strong>Warning:</strong> while collection is active, the app
-        <strong>downloads data from the whole world</strong>
-        continuously (roughly <strong>200–400 MB per hour</strong>). The
-        feature requires an <strong>AISStream key from a separate
-        account</strong> (different from the one used for regular
-        monitoring), set in <code>local.properties</code> as
-        <code>HEATMAP_AIS_API_KEY</code>. Without that key, the feature
-        stays off.</p>
+        <p><strong>Warning:</strong> collection is <strong>off by
+        default</strong> and the start button cannot be used. It
+        requires the Open Waters <strong>World plan</strong> (the free
+        personal token refuses a worldwide subscription) and
+        <code>HEATMAP_ENABLED=true</code> in
+        <code>app.config.properties</code>, followed by a restart. While
+        active, the app <strong>downloads data from the whole
+        world</strong> continuously. With collection off, the map shows
+        previously collected data.</p>
         </blockquote>
         <hr />
         <h2 id="port-discovery-per-area">Port discovery (per area)</h2>
@@ -589,8 +601,8 @@
         ⚠ icon on the Areas screen warns you when it’s missing).</li>
         </ul>
         <p>This covers both temporary AIS outages and <strong>zones with
-        structurally poor or absent AISStream coverage</strong> (no
-        nearby receiver): such an area stays “in fallback” continuously,
+        structurally poor or absent AIS coverage</strong> (no nearby
+        receiver): such an area stays “in fallback” continuously,
         silently, without raising any alarm — that’s the intended
         behavior, not a malfunction.</p>
         <figure>
@@ -712,11 +724,11 @@
         and a new one starts), the full banner shows up once again.</p>
         <blockquote>
         <p>ℹ️ The <strong>AIS outage banner</strong> (shown to every
-        user, when the whole AISStream service has a problem) remains a
-        <strong>separate</strong>, unchanged mechanism — see above.
-        Per-area fallback mode raises no notifications of its own: it’s
-        designed to stay silent even while continuously active on a
-        poorly-covered area.</p>
+        user, when the whole Open Waters AIS service has a problem)
+        remains a <strong>separate</strong>, unchanged mechanism — see
+        above. Per-area fallback mode raises no notifications of its
+        own: it’s designed to stay silent even while continuously active
+        on a poorly-covered area.</p>
         </blockquote>
         <hr />
         <h2 id="editing-configuration-files">Editing configuration
@@ -740,89 +752,79 @@
         <col style="width: 50%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Key</th>
         <th>Meaning</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
-        <td><code>AIS_API_KEY</code></td>
-        <td>AISStream.io key (required) — used by the <strong>monitoring
-        areas’</strong> streams</td>
+        <tr>
+        <td><code>OPEN_WATERS_API_KEY</code></td>
+        <td>Open Waters AIS token (required): serves both the
+        <strong>monitoring areas’</strong> and the <strong>followed
+        ships’</strong> streams. Create it for free at
+        openwaters.io/account. Must be written “bare”, <strong>with no
+        comments on the same line</strong></td>
         </tr>
-        <tr class="even">
-        <td><code>FOLLOW_AIS_API_KEY</code></td>
-        <td>AISStream.io key for the <strong>followed ships</strong>
-        stream. Best from a <strong>separate account</strong> (see
-        note). Empty = reuses <code>AIS_API_KEY</code></td>
-        </tr>
-        <tr class="odd">
-        <td><code>HEATMAP_AIS_API_KEY</code></td>
-        <td>Key of a <strong>separate</strong> AISStream account, used
-        <strong>only</strong> for the Coverage map. Empty = feature
-        disabled. Must be written “bare”, <strong>with no comments on
-        the same line</strong></td>
-        </tr>
-        <tr class="even">
+        <tr>
         <td><code>BBOX_PRESET</code></td>
         <td>Area shown at startup (an area’s key,
         e.g. <code>bari</code>)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_VF_DATA</code> /
         <code>IMPORT_MT_DATA</code></td>
         <td><code>true</code>/<code>false</code> — enable VesselFinder /
         MarineTraffic import</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_SF_DATA</code></td>
         <td><code>true</code>/<code>false</code> — ShipFinder import +
         position to re-locate lost followed ships</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_MST_DATA</code></td>
         <td><code>true</code>/<code>false</code> — MyShipTracking import
         (second, independent backup position source)</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_SANCTIONS</code></td>
         <td><code>true</code>/<code>false</code> — screening against the
         OFAC SDN list</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_SANCTIONS_EXTRA</code></td>
         <td><code>true</code>/<code>false</code> — EU / UK OFSI / UN
         lists (only with <code>IMPORT_SANCTIONS</code>); default
         <code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>IMPORT_PSC</code></td>
         <td><code>true</code>/<code>false</code> — Port State Control
         screening (Paris/Tokyo MoU flags + banned ships)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_EQUASIS</code></td>
         <td><code>true</code>/<code>false</code> — on-demand Equasis
         lookup in the ship detail</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>EQUASIS_USER</code> /
         <code>EQUASIS_PASSWORD</code></td>
         <td>Equasis account credentials (free registration at
         equasis.org)</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>IMPORT_GFW</code></td>
         <td><code>true</code>/<code>false</code> — Global Fishing Watch
         enrichment; <strong>default <code>true</code></strong></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>GLOBAL_FISHING_WATCH_TOKEN</code></td>
         <td>Global Fishing Watch API (Bearer) token. Data free for
         non-commercial use only</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>ADMIN_USERNAME</code> / <code>ADMIN_EMAIL</code> /
         <code>ADMIN_PASSWORD</code></td>
         <td>Default administrator (created at startup if missing).
@@ -832,28 +834,29 @@
         <strong>Change the password</strong> on a server reachable by
         others</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>COOKIE_SECURE</code></td>
         <td><code>true</code>/<code>false</code> — sends the session
         cookie only over HTTPS; set to <code>true</code> behind TLS</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>SESSION_TTL_DAYS</code></td>
         <td>Login session length in days. Default <code>30</code></td>
         </tr>
         </tbody>
         </table>
         <blockquote>
-        <p><strong>💡 Recommended: three keys from three separate
-        AISStream accounts.</strong> AISStream limits connections
-        <strong>per account, not per key</strong>. The app opens three
-        independent streams — <strong>area monitoring</strong>
-        (<code>AIS_API_KEY</code>), <strong>followed ships</strong>
-        (<code>FOLLOW_AIS_API_KEY</code>), and <strong>coverage
-        map</strong> (<code>HEATMAP_AIS_API_KEY</code>). If two use keys
-        from the <strong>same account</strong>, they compete for the
-        same slot and one keeps getting rejected. Give each feature a
-        key from a <strong>dedicated account</strong>.</p>
+        <p><strong>💡 Free token limits.</strong> 2 connections, 400 sq°
+        of areas in total, 50 followed ships. Beyond the limits the app
+        leaves out the largest areas and the ships silent for longest,
+        and reports it in <strong>AIS Diagnostics</strong>. Use
+        <strong>a different token for each installation</strong> of the
+        app. Commercial use, including a nonprofit’s website or internal
+        tool, requires a paid plan.</p>
+        <p>The old AISStream keys (<code>AIS_API_KEY</code>,
+        <code>FOLLOW_AIS_API_KEY</code>,
+        <code>HEATMAP_AIS_API_KEY</code>) are no longer used: without
+        <code>OPEN_WATERS_API_KEY</code> the app does not start.</p>
         </blockquote>
         <h3
         id="app.config.properties-operating-parameters"><code>app.config.properties</code>
@@ -880,184 +883,197 @@
         <col style="width: 33%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Key</th>
         <th>Meaning</th>
         <th>Default</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
+        <tr>
         <td><code>SOG_FERMA_KN</code></td>
         <td>Speed (knots) below which a ship is “stationary”</td>
         <td><code>0.5</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>ACTIVE_WINDOW_HOURS</code></td>
         <td>Hours a moving ship stays among the “current” ones</td>
         <td><code>6</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>PORT_WINDOW_HOURS</code></td>
         <td>Hours a ship in port stays among the “current” ones</td>
         <td><code>24</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>POLL_INTERVAL_MS</code></td>
         <td>Interface refresh interval (ms)</td>
         <td><code>300000</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AIS_OUTAGE_CHECK</code></td>
         <td>Enables AIS outage detection</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>AIS_OUTAGE_SILENCE_MIN</code></td>
-        <td>Minutes without signals before querying the uptime
-        monitor</td>
+        <td>Minutes without signals before checking Open Waters’
+        status</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="odd">
-        <td><code>AIS_UPTIME_SELFHOST_URL</code></td>
-        <td>URL of your own self-hosted uptime monitor instance (queried
-        first)</td>
-        <td><em>(empty)</em></td>
+        <tr>
+        <td><code>AIS_MAX_AREA_SQDEG</code></td>
+        <td>Maximum total size of the areas, in sq° (<code>0</code> =
+        unlimited)</td>
+        <td><code>400</code></td>
         </tr>
-        <tr class="even">
-        <td><code>AIS_UPTIME_URL</code></td>
-        <td>URL of the public uptime monitor, used as a fallback</td>
-        <td><code>https://aisuptime.buttermilkgreen.fyi</code></td>
+        <tr>
+        <td><code>AIS_MAX_MMSI</code></td>
+        <td>Maximum followed ships in the stream (<code>0</code> =
+        unlimited)</td>
+        <td><code>50</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
+        <td><code>SEARCH_LOOKUP_TIMEOUT_SEC</code></td>
+        <td>Maximum wait for a position when searching or re-following a
+        ship</td>
+        <td><code>420</code></td>
+        </tr>
+        <tr>
+        <td><code>HEATMAP_ENABLED</code></td>
+        <td>Enables coverage map collection (requires the World
+        plan)</td>
+        <td><code>false</code></td>
+        </tr>
+        <tr>
         <td><code>AREA_SILENT_THRESHOLD_MIN</code></td>
         <td>Minutes without AIS signal before an area is “in <a
         href="#ais-diagnostics">fallback mode</a>”</td>
         <td><code>20</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>FALLBACK_MAX_REQ_PER_HOUR</code></td>
         <td>Max requests/hour (ShipFinder+MyShipTracking combined, all
         areas) in fallback mode</td>
         <td><code>90</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_TRIP_COUNT</code></td>
         <td>403/429 failures (across distinct ships) that pause a
         source</td>
         <td><code>5</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_TRIP_WINDOW_MIN</code></td>
         <td>Time window for counting those failures</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>FALLBACK_CIRCUIT_COOLDOWN_MIN</code></td>
         <td>Minutes a source stays paused after a suspected block</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>MAX_READINGS_PER_TYPE</code></td>
         <td>Maximum readings kept per message type</td>
         <td><code>10000</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_CLUSTER_EPS_M</code></td>
         <td>Mooring-to-berth clustering radius (meters)</td>
         <td><code>80</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>BERTH_MIN_PTS</code></td>
         <td>Minimum nearby moorings to form a berth</td>
         <td><code>3</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_MIN_MOORINGS</code></td>
         <td>Minimum moorings before characterizing a berth</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>BERTH_DOMINANT_PCT</code></td>
         <td>Percentage a category must exceed to name the berth</td>
         <td><code>60</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>BERTH_RECOMPUTE_MIN</code></td>
         <td>Minutes between one automatic berth recomputation and the
         next</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>HEATMAP_GRID_DEG</code></td>
         <td>Coverage map cell size, in degrees (~28 km)</td>
         <td><code>0.25</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>HEATMAP_FLUSH_SEC</code></td>
         <td>How often (seconds) counts are written to disk</td>
         <td><code>10</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>GROUP_ACTIVITY_LOG_RETENTION_DAYS</code></td>
         <td>Retention (days) of the group activity log (see above)</td>
         <td><code>90</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_STOP_MIN_H</code></td>
         <td>Minimum hours in an area for a visit to count as a
         <strong>call</strong> rather than a mere crossing (transit-area
         search and area-change notification)</td>
         <td><code>3</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_STOP_MAX_SOG_KN</code></td>
         <td>Minimum observed speed below which the ship counts as
         genuinely stopped (recent visits only, whose positions are still
         stored)</td>
         <td><code>0.5</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_MIN_KN</code></td>
         <td>Minimum implied average speed of a direct passage between
         two areas: below it, the elapsed time counts as too long</td>
         <td><code>4</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_MIN_SLACK_H</code></td>
         <td>Floor of the time limit, so nearby areas are not
         penalised</td>
         <td><code>12</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>TRANSIT_MAX_GAP_DAYS</code></td>
         <td>Cap of the time limit, whatever the distance</td>
         <td><code>30</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>TRANSIT_MAX_ROWS</code></td>
         <td>Maximum ships returned by one transit-area search</td>
         <td><code>500</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AREA_CHANGE_REQUIRE_STOP</code></td>
         <td>Fire the area-change notification only if the ship
         <strong>called</strong> at the origin area</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>AREA_CHANGE_REQUIRE_PLAUSIBLE_TIME</code></td>
         <td>Fire it only if the origin call is recent enough to explain
         the arrival</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>AREA_CHANGE_SKIP_OVERLAPPING</code></td>
         <td>No area-change notification between two areas whose boxes
         overlap</td>
         <td><code>true</code></td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>RISK_*</code></td>
         <td>Risk score weights and thresholds (see comments in the
         file)</td>
@@ -1074,39 +1090,39 @@
         provisioning; if so, <strong>restart</strong> the app.</p>
         <p>Each area:</p>
         <div class="sourceCode" id="cb1"><pre
-        class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="er">&quot;bari&quot;:</span> <span class="fu">{</span> <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Porto di Bari&quot;</span><span class="fu">,</span> <span class="dt">&quot;keyword&quot;</span><span class="fu">:</span> <span class="st">&quot;BARI&quot;</span><span class="fu">,</span> <span class="dt">&quot;sw&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">40.95</span><span class="ot">,</span> <span class="fl">16.60</span><span class="ot">]</span><span class="fu">,</span> <span class="dt">&quot;ne&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">41.30</span><span class="ot">,</span> <span class="fl">17.10</span><span class="ot">]</span> <span class="fu">}</span></span></code></pre></div>
+        class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="st">&quot;bari&quot;</span><span class="er">:</span> <span class="fu">{</span> <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Porto di Bari&quot;</span><span class="fu">,</span> <span class="dt">&quot;keyword&quot;</span><span class="fu">:</span> <span class="st">&quot;BARI&quot;</span><span class="fu">,</span> <span class="dt">&quot;sw&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">40.95</span><span class="ot">,</span> <span class="fl">16.60</span><span class="ot">]</span><span class="fu">,</span> <span class="dt">&quot;ne&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fl">41.30</span><span class="ot">,</span> <span class="fl">17.10</span><span class="ot">]</span> <span class="fu">}</span></span></code></pre></div>
         <table>
         <colgroup>
         <col style="width: 50%" />
         <col style="width: 50%" />
         </colgroup>
         <thead>
-        <tr class="header">
+        <tr>
         <th>Field</th>
         <th>Meaning</th>
         </tr>
         </thead>
         <tbody>
-        <tr class="odd">
+        <tr>
         <td>key (<code>bari</code>)</td>
         <td>Internal area identifier (also used by
         <code>BBOX_PRESET</code>)</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>name</code></td>
         <td>Name shown in the interface</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>keyword</code></td>
         <td>(Optional, can be <code>null</code>) filters “Expected
         ships” by destination</td>
         </tr>
-        <tr class="even">
+        <tr>
         <td><code>sw</code></td>
         <td>South-West corner <code>[lat, lon]</code> in decimal
         degrees</td>
         </tr>
-        <tr class="odd">
+        <tr>
         <td><code>ne</code></td>
         <td>North-East corner <code>[lat, lon]</code> in decimal
         degrees</td>
@@ -1155,18 +1171,14 @@
         </ul>
         <hr />
         <h2 id="credits">Credits</h2>
-        <p>AIS outage detection (the outage banner) relies on the
-        <strong><a
-        href="https://github.com/buttermilkgreen/AISStream-Uptime">AISStream-Uptime</a></strong>
-        project by buttermilkgreen, an uptime monitor for the AISStream
-        service. The app doesn’t embed its code: it only queries the
-        public API of its hosted instance
-        (<code>https://aisuptime.buttermilkgreen.fyi</code>) to figure
-        out whether a data silence is due to a service outage or simply
-        a quiet area. The project is open source (MIT license) and you
-        can <strong>self-host it</strong>: point
-        <code>AIS_UPTIME_SELFHOST_URL</code> at your own instance’s
-        URL.</p>
+        <p>AIS data comes from <strong><a
+        href="https://openwaters.io/ais/">Open Waters AIS</a></strong>,
+        which aggregates <strong><a
+        href="https://www.aishub.net">AISHub</a></strong>, volunteer
+        receivers and Nordic coastal authorities; attribution is shown
+        on every map. When a monitoring session goes silent, the app
+        reads Open Waters’ public status to tell a service outage from a
+        quiet area.</p>
       </div>
     </main>
   </div>

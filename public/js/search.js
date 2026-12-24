@@ -1,12 +1,13 @@
 // Ship search ("Cerca e segui una nave"). Lives in the Navi seguite tab. The user
 // searches by name or MMSI; we look the ship up across the local fleet +
-// MarineTraffic, then recover its live position from AISstream via an SSE stream
+// MarineTraffic, then recover its live position from AIS via an SSE stream
 // (see GET /api/ships/search/recover). The results window stays open with a
 // loading state and fills in progressively as each source answers. "Segui nave"
 // is enabled only once a position is recovered. Closing the window / Cancel
-// closes the SSE connection, which aborts the worldwide AISstream lookup
+// closes the SSE connection, which aborts the worldwide AIS lookup
 // server-side (req.on('close')).
 
+import { OSM_ATTR, AIS_ATTR } from './tiles.js';
 import { el } from './dom.js';
 import { api } from './api.js';
 import { showAlert } from './toast.js';
@@ -228,7 +229,7 @@ function onPosition(d) {
   if (!map) {
     map = L.map(el.searchMap, { zoomControl: true }).setView([d.lat, d.lon], 8);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18, attribution: '© OpenStreetMap',
+      maxZoom: 18, attribution: `${OSM_ATTR} | ${AIS_ATTR}`,
     }).addTo(map);
   }
   map.setView([d.lat, d.lon], map.getZoom() < 6 ? 8 : map.getZoom());

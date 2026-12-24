@@ -1,6 +1,6 @@
 'use strict';
 
-// Dedicated AISstream connection that "follows" individual ships across the open
+// Dedicated AIS stream connection that "follows" individual ships across the open
 // sea. Unlike the per-area streams (see ais-stream.js), this keeps a single
 // connection whose subscription is a set of small bounding boxes — one per
 // followed ship, centred on its last known position — plus a FiltersShipMMSI
@@ -28,6 +28,8 @@ const {
   FOLLOW_API_KEY_SOURCE,
   maskKey,
   AIS_URL,
+  AIS_USER_AGENT,
+  AIS_MAX_MMSI,
   MSG_TYPES,
   MAX_BODY,
   FOLLOW_BOX_HALF_DEG,
@@ -40,12 +42,12 @@ const {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// Non-secret key fingerprint for logs. FOLLOW_API_KEY_SOURCE='shared' means follow
-// reuses API_KEY and competes with the area streams for the per-key slot (429 risk).
+// Non-secret key fingerprint for logs. Follow shares the monitoring token, on the
+// second of its two allowed connections.
 const KEY_TAG = `${maskKey(FOLLOW_API_KEY)} (${FOLLOW_API_KEY_SOURCE})`;
 
 // Whole-globe bounding box. Used for "search lookups" (see addLookup): a ship the
-// user searched for whose position we don't know yet. AISstream applies
+// user searched for whose position we don't know yet. AIS stream applies
 // FiltersShipMMSI server-side, so a worldwide box filtered to a single MMSI costs
 // only that vessel's frames — it lets us recover the live position of any
 // transmitting ship anywhere, without knowing where it is first.
@@ -89,6 +91,7 @@ const s = {
   was429: false, // last failure was an HTTP 429 handshake rejection
   abuseReason: null, // human reason when the failure is a key over-use problem
   followedCount: 0,
+  droppedCount: 0, // followed ships left out because of AIS_MAX_MMSI
   staleCount: 0, // followed ships currently re-acquired via the worldwide box
   lastAisError: null,
   lastAisErrorAt: null,
@@ -106,11 +109,23 @@ function isStaleFollow(sh, now) {
 // its last position, plus a single worldwide box that re-acquires stale follows
 // (and transient search lookups) wherever they next transmit. The FiltersShipMMSI
 // allow-list keeps the worldwide box cheap — only followed/looked-up vessels.
-// Returns null when there is nothing to follow (AISstream rejects an empty
+// Returns null when there is nothing to follow (AIS stream rejects an empty
 // BoundingBoxes — so we disconnect instead of subscribing).
 function buildSubscription() {
-  const ships = db.getAllFollowedPositions();
-  s.followedCount = ships.length;
+  const all = db.getAllFollowedPositions();
+  s.followedCount = all.length;
+  // Over AIS_MAX_MMSI the server refuses the whole subscription, so keep the most
+  // recently heard ships (pending lookups first). The rest go stale and are
+  // relocated by the scraping fallback.
+  const extraLookups = [...lookups.keys()].filter((m) => !all.some((sh) => Number(sh.mmsi) === m));
+  const room = AIS_MAX_MMSI ? Math.max(0, AIS_MAX_MMSI - extraLookups.length) : Infinity;
+  const rank = (sh) => (lookups.has(Number(sh.mmsi)) ? Infinity : Date.parse(sh.last_seen_at) || 0);
+  const ships = all.length > room ? [...all].sort((a, b) => (rank(b) > rank(a) ? 1 : rank(b) < rank(a) ? -1 : 0)).slice(0, room) : all;
+  const dropped = all.length - ships.length;
+  if (dropped !== s.droppedCount) {
+    s.droppedCount = dropped;
+    if (dropped) appLog.warn('AIS', appLog.t('ais.follow_limit', { max: AIS_MAX_MMSI, dropped }), { area: 'follow' });
+  }
   const h = FOLLOW_BOX_HALF_DEG;
   const now = Date.now();
   // Tight box only for fresh ships; stale ones rely on the worldwide box below.
@@ -126,7 +141,7 @@ function buildSubscription() {
   // anywhere; the server-side MMSI filter keeps the traffic to just those vessels.
   if (lookups.size || s.staleCount) {
     boxes.push(WORLD_BOX);
-    for (const m of lookups.keys()) mmsis.add(String(m));
+    for (const m of lookups.keys()) if (!AIS_MAX_MMSI || mmsis.size < AIS_MAX_MMSI) mmsis.add(String(m));
   }
   if (!boxes.length) return null; // nothing to follow and nothing to look up
   return {
@@ -167,7 +182,7 @@ function connect() {
   // Bind every handler to THIS socket instance and guard on it: an error→close
   // sequence on a stale socket must never mutate the shared state of a newer one
   // (that race could open a second connection on the same account → 429 storm).
-  const ws = new WebSocket(AIS_URL);
+  const ws = new WebSocket(AIS_URL, { headers: { 'User-Agent': AIS_USER_AGENT } });
   s.wsClient = ws;
 
   ws.on('open', () => {
@@ -180,7 +195,7 @@ function connect() {
     s.connectedAt = Date.now();
     s.was429 = false;
     s.abuseReason = null;
-    // Do NOT reset the backoff ramp on 'open': AISStream authenticates only AFTER
+    // Do NOT reset the backoff ramp on 'open': The server authenticates only AFTER
     // the handshake, so resetting here restarted the ramp every cycle → a 5s
     // infinite reconnect loop. Reset only once the connection proves healthy — a
     // grace period elapses, or the first real ship message arrives.
@@ -229,8 +244,9 @@ function connect() {
         return;
       }
       if (!parsed.MessageType) return;
-      s.connFailCount = 0; // subscription accepted & delivering: healthy
+      s.connFailCount = 0; // subscription accepted: healthy
       s.disconnectedSince = null;
+      if (parsed.MessageType === 'SubscriptionConfirmation') return; // ack, not a ship message
 
       const t0 = Date.now();
       const lat = parsed.MetaData?.latitude ?? null;
@@ -536,12 +552,12 @@ function getHealth() {
     area: 'follow',
     connected: !!s.wsClient,
     keyTag: KEY_TAG,
-    // 'shared' means follow reuses API_KEY and competes with the area streams for
-    // the per-key connection slot (the 429 risk); a distinct key removes it.
+    // Always 'shared': follow uses the monitoring token on its second connection.
     keySource: FOLLOW_API_KEY_SOURCE,
     connectedAt: s.connectedAt ? new Date(s.connectedAt).toISOString() : null,
     uptimeSec,
     followedCount: s.followedCount,
+    droppedCount: s.droppedCount,
     staleCount: s.staleCount,
     sessionFrames: s.rawFramesReceived,
     sessionMessages: s.sessionMessages,

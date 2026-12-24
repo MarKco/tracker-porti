@@ -259,8 +259,8 @@ const MSG = {
     en: (p) => `🏷️ <b>Berth characterised</b>\nArea: <b>${esc(p.area)}</b>${p.band ? ` · Category: <b>${esc(p.band)}</b>` : ''}`,
   },
   outage_start: {
-    it: (p) => `⚠️ <b>Disservizio AIS</b>\nLo stream AISStream risulta non disponibile (nessun segnale da ${p.min} min).`,
-    en: (p) => `⚠️ <b>AIS outage</b>\nThe AISStream feed appears unavailable (no signal for ${p.min} min).`,
+    it: (p) => `⚠️ <b>Disservizio AIS</b>\nLo stream Open Waters AIS risulta non disponibile (nessun segnale da ${p.min} min).`,
+    en: (p) => `⚠️ <b>AIS outage</b>\nThe Open Waters AIS feed appears unavailable (no signal for ${p.min} min).`,
   },
   outage_end: {
     it: () => `✅ <b>Disservizio AIS rientrato</b>\nI segnali AIS vengono nuovamente ricevuti.`,

@@ -12,7 +12,7 @@ const { computeRiskScore, computeRiskScoreCached, invalidateRiskCache } = requir
 const { shouldNotifyShip } = require('./notify-categories');
 const appLog = require('./app-log');
 const { broadcastLog, pushAlert } = require('../realtime');
-const { API_KEY, API_KEY_SOURCE, maskKey, AIS_URL, MSG_TYPES, MAX_BODY, BBOX_PRESETS, AREA_CHANGE_REQUIRE_STOP, AREA_CHANGE_REQUIRE_PLAUSIBLE_TIME, AREA_CHANGE_SKIP_OVERLAPPING } = require('../config');
+const { API_KEY, API_KEY_SOURCE, maskKey, AIS_URL, AIS_USER_AGENT, AIS_MAX_AREA_SQDEG, MSG_TYPES, MAX_BODY, BBOX_PRESETS, AREA_CHANGE_REQUIRE_STOP, AREA_CHANGE_REQUIRE_PLAUSIBLE_TIME, AREA_CHANGE_SKIP_OVERLAPPING } = require('../config');
 const { destinationLabel } = require('./locode');
 const { keyAbuseReason, backoffDelay, closeSocket } = require('./ais-backoff');
 const { traceKey } = require('./key-trace');
@@ -22,9 +22,8 @@ const KEY_TAG = `${maskKey(API_KEY)} (${API_KEY_SOURCE})`;
 
 // SINGLE shared connection for ALL monitored areas.
 //
-// AISStream limits concurrent connections PER ACCOUNT, so opening one socket per
-// area (the old design) put N connections on the one monitoring account and a
-// second area's handshake was refused with 429. A subscription accepts MANY
+// The provider limits concurrent connections PER TOKEN, so opening one socket per
+// area (the old design) would exhaust them at the second area. A subscription accepts MANY
 // bounding boxes at once (the ship-follow stream already relies on this), so we
 // hold ONE connection whose BoundingBoxes is the union of every active area's box
 // and attribute each incoming message to an area by its position (areaForActive).
@@ -72,7 +71,7 @@ function activeKeys() {
 // Smallest active area whose box contains the point — mirrors config.areaForPoint
 // but limited to the areas we're actually subscribed to, so a message is credited
 // to the tightest active box covering it. Falls back to the first active area when
-// the position is missing/out of every box (a rare boundary artifact: AISStream
+// the position is missing/out of every box (a rare boundary artifact: the server
 // only delivers messages inside the subscribed boxes), so a reading is never
 // attributed to an empty area.
 function areaForActive(lat, lon) {
@@ -134,13 +133,52 @@ function flushArrivals() {
 }
 setInterval(flushArrivals, 60 * 1000);
 
+// Active areas that fit the token's total area limit, smallest first, so one huge
+// area is left out instead of getting the whole subscription refused (which would
+// stop monitoring for everybody). Left-out areas get no AIS: they show up in the
+// diagnostics panel and, being silent, are picked up by the scraping fallback.
+let lastSkipped = '';
+function withinAreaLimit(keys) {
+  if (!AIS_MAX_AREA_SQDEG) return keys;
+  const size = (key) => {
+    const [[aLat, aLon], [bLat, bLon]] = BBOX_PRESETS[key].box[0];
+    return Math.abs(bLat - aLat) * Math.abs(bLon - aLon);
+  };
+  const kept = new Set();
+  let total = 0;
+  for (const key of [...keys].sort((a, b) => size(a) - size(b))) {
+    if (total + size(key) > AIS_MAX_AREA_SQDEG) break;
+    total += size(key);
+    kept.add(key);
+  }
+  const skipped = keys.filter((k) => !kept.has(k)).join(', ');
+  if (skipped !== lastSkipped) {
+    lastSkipped = skipped;
+    if (skipped) {
+      conn.lastAisError = appLog.t('ais.area_limit', { max: AIS_MAX_AREA_SQDEG, areas: skipped });
+      conn.lastAisErrorAt = new Date().toISOString();
+      appLog.error('AIS', conn.lastAisError, { area: 'monitoring' });
+    } else {
+      conn.lastAisError = null;
+      conn.lastAisErrorAt = null;
+    }
+  }
+  return keys.filter((k) => kept.has(k));
+}
+
+// Areas actually in the subscription, and a running count of never-seen-before
+// ships — both read by static-backfill.js.
+const getSubscribedAreas = () => withinAreaLimit(activeKeys());
+let newShipCount = 0;
+const getNewShipCount = () => newShipCount;
+
 // Build the subscription covering every active area, or null when nothing is
-// active (AISStream rejects an empty BoundingBoxes — we disconnect instead).
+// active (the server rejects an empty BoundingBoxes — we disconnect instead).
 function buildSubscription() {
-  const keys = activeKeys();
+  const keys = withinAreaLimit(activeKeys());
   if (!keys.length) return null;
   // Each preset's `box` is already the [[ [swLat,swLon],[neLat,neLon] ]] shape
-  // AISStream wants; the union is just every active area's box concatenated.
+  // the stream wants; the union is just every active area's box concatenated.
   const boxes = keys.flatMap((k) => BBOX_PRESETS[k].box);
   return { sub: { APIKey: API_KEY, BoundingBoxes: boxes, FilterMessageTypes: MSG_TYPES }, keys };
 }
@@ -163,7 +201,7 @@ function sendSubscription() {
       path: '/ais/monitoring/connect',
       status: 200,
       duration_ms: 0,
-      response_body: `[monitoring] Connesso ad AISStream.io | aree: ${built.keys.join(', ')} | subscription: ${subLog}`,
+      response_body: `[monitoring] Connesso a Open Waters AIS | aree: ${built.keys.join(', ')} | subscription: ${subLog}`,
     })
   );
 }
@@ -176,7 +214,7 @@ function connect() {
   // Bind every handler to THIS socket instance and guard on it: an error→close
   // sequence on a stale socket must never mutate the shared state of a newer one
   // (that race could open a second connection on the same account → 429 storm).
-  const ws = new WebSocket(AIS_URL);
+  const ws = new WebSocket(AIS_URL, { headers: { 'User-Agent': AIS_USER_AGENT } });
   conn.wsClient = ws;
 
   ws.on('open', () => {
@@ -189,7 +227,7 @@ function connect() {
     conn.connectedAt = Date.now();
     conn.was429 = false;
     conn.abuseReason = null;
-    // Do NOT reset the backoff ramp on 'open': AISStream authenticates only AFTER
+    // Do NOT reset the backoff ramp on 'open': the server authenticates only AFTER
     // the handshake (an invalid key/subscription opens the socket, then errors and
     // closes). Resetting here restarted the ramp every cycle → a 5s infinite
     // reconnect loop that never backed off. Reset only once the connection proves
@@ -257,6 +295,13 @@ function connect() {
         );
         return;
       }
+      // Ack for our (re)subscribe, not a ship message: it must not count as area
+      // traffic (it would keep a silent area out of fallback) nor reach the DB.
+      if (parsed.MessageType === 'SubscriptionConfirmation') {
+        conn.connFailCount = 0;
+        conn.disconnectedSince = null;
+        return;
+      }
       if (parsed.MessageType) {
         lastFrameAt = Date.now(); // a real ship message: the pipe is alive
         conn.connFailCount = 0; // subscription accepted & delivering: healthy
@@ -267,7 +312,10 @@ function connect() {
         const areaKey = areaForActive(parsed.MetaData?.latitude ?? null, parsed.MetaData?.longitude ?? null);
         touchAreaTraffic(areaKey);
         const { arrivedFlagged, newShip, revisit, areaChange, arrived } = db.insert(parsed, areaKey);
-        if (newShip) enrichment.enrichNewShip(newShip);
+        if (newShip) {
+          newShipCount++;
+          enrichment.enrichNewShip(newShip);
+        }
         // Arrivals/departures change the mooring set for this area: mark it for
         // the next dirty-flush recompute so the berth list stays fresh.
         if (arrived) berths.markAreaDirty(areaKey);
@@ -673,6 +721,8 @@ module.exports = {
   getHealth,
   getSilenceInfo,
   getConnTrouble,
+  getSubscribedAreas,
+  getNewShipCount,
   syncActiveStreams,
   resumeActiveStreams,
 };

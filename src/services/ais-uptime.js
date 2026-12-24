@@ -2,25 +2,16 @@
 
 // AIS service outage detection.
 //
-// We always know whether *our* WebSocket to aisstream.io is connected (see
-// services/ais-stream.js), but a connected-yet-silent stream is ambiguous: it
-// could mean the global AIS service is down, or simply that the monitored area
-// is quiet right now. To disambiguate, when our active streams have received no
-// ship message for `AIS_OUTAGE_SILENCE_MIN` minutes we consult an AISStream
-// uptime monitor (github.com/buttermilkgreen/AISStream-Uptime, MIT) — an
-// independent service that keeps its own connection to stream.aisstream.io and
-// classifies it as Up / Silent Failure / Auth Error / Down. Only when WE are
-// silent AND the monitor reports a non-Up state do we declare an outage, which
-// the UI surfaces as a non-blocking banner.
+// We always know whether *our* WebSocket is connected (see services/ais-stream.js),
+// but a connected-yet-silent stream is ambiguous: the AIS service could be down, or
+// the monitored area is simply quiet. To disambiguate, when our active streams have
+// received no ship message for `AIS_OUTAGE_SILENCE_MIN` minutes we read Open Waters'
+// public status endpoint (/v1/stats). Only when WE are silent AND
+// it reports trouble do we declare an outage, which the UI surfaces as a
+// non-blocking banner.
 //
-// Hybrid lookup: we try the monitors returned by `monitors()` in priority order
-// and the first one that answers decides the verdict. A self-hosted instance
-// (AIS_UPTIME_SELFHOST_URL) comes first, so a healthy private deployment never
-// touches the public service; the public monitor (AIS_UPTIME_URL) is the
-// fallback and also reflects whether the outage is community-wide.
-//
-// The monitors are probed only while we're silent (never during normal
-// traffic), and at most once per MIN_PROBE_GAP_MS, so this adds negligible load.
+// The endpoint is probed only while we're silent (never during normal traffic),
+// and at most once per MIN_PROBE_GAP_MS, so this adds negligible load.
 
 const db = require('../db');
 const appLog = require('./app-log');
@@ -31,18 +22,18 @@ const fallbackMode = require('./fallback-mode');
 const {
   AIS_OUTAGE_CHECK,
   AIS_OUTAGE_SILENCE_MIN,
-  AIS_UPTIME_URL,
-  AIS_UPTIME_SELFHOST_URL,
+  AIS_API_URL,
+  AIS_USER_AGENT,
 } = require('../config');
 
 const CHECK_INTERVAL_MS = 60 * 1000; // how often we re-evaluate local silence
 const PROBE_TIMEOUT_MS = 8000; // give up on the monitor after this
-const MIN_PROBE_GAP_MS = 60 * 1000; // don't hammer the public monitor
+const MIN_PROBE_GAP_MS = 60 * 1000; // don't hammer the status endpoint
 
 // Current outage verdict, served to the frontend via GET /api/stream/status.
 //   serviceDown   — true only when local silence AND monitor reports non-Up
-//   monitorState  — the monitor's last reported state ('Down' | 'Up' | …)
-//   monitorSource — which monitor answered ('selfhost' | 'public' | null)
+//   monitorState  — the monitor's last reported state ('Up' | 'Down' | 'AISHub down')
+//   monitorSource — who gave the verdict ('openwaters' | null)
 //   checkedAt     — ISO time of our last evaluation
 //   since         — ISO time serviceDown first became true (null when up)
 //   silentMin     — our local silence in whole minutes
@@ -69,55 +60,33 @@ let outage = {
 };
 outage.serviceDown = !!outage.since;
 let lastProbeAt = 0;
-let lastProbeResult = null; // { state, lastChecked, source } from the most recent successful probe
+let lastProbeResult = null; // { state, lastMessageReceived, source } from the most recent successful probe
 let timer = null;
 
-/** Monitors to consult, highest priority first. Self-hosted instance before the
- *  public service, so a healthy private deployment never calls the public one. */
-function monitors() {
-  const list = [];
-  if (AIS_UPTIME_SELFHOST_URL) list.push({ base: AIS_UPTIME_SELFHOST_URL, source: 'selfhost' });
-  if (AIS_UPTIME_URL) list.push({ base: AIS_UPTIME_URL, source: 'public' });
-  return list;
-}
-
-/** Query one monitor's status endpoint. Throws on failure. */
-async function probeOne(base) {
-  const url = `${base}/api/v1/status?simple=true`;
-  const controller = new AbortController();
-  const to = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    // `lastMessageReceived` is the monitor's own last-message timestamp — the
-    // authoritative "down since" for the whole aisstream.io service, independent
-    // of when OUR instance booted or first noticed. Used (see evaluate()) to
-    // seed AIS_FALLBACK_HOURS's countdown correctly even on a first-ever deploy
-    // during an outage that's already been running for days.
-    return { state: data.state || null, lastChecked: data.lastChecked || null, lastMessageReceived: data.lastMessageReceived || null };
-  } finally {
-    clearTimeout(to);
-  }
-}
-
-/** Probe monitors in priority order; the first that answers wins. Returns
- *  { state, lastChecked, lastMessageReceived, source }. Throws only when every
- *  monitor is unreachable (its message lists each failure), so a single failed
- *  probe is never an outage. */
+/** Read the provider's status endpoint. Throws when unreachable or malformed, so a
+ *  failed probe alone is never an outage. AISHub is judged on its own because it
+ *  supplies most positions outside the Nordics: the service as a whole can look
+ *  healthy while our areas get nothing. */
 async function probe() {
-  const list = monitors();
-  if (!list.length) throw new Error('no uptime monitor configured');
-  const errors = [];
-  for (const m of list) {
-    try {
-      const r = await probeOne(m.base);
-      return { ...r, source: m.source };
-    } catch (e) {
-      errors.push(`${m.source}: ${e.message}`);
-    }
+  const res = await fetch(`${AIS_API_URL}/v1/stats`, {
+    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    headers: { accept: 'application/json', 'User-Agent': AIS_USER_AGENT },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const sources = data.sources || {};
+  const ages = Object.values(sources).map((x) => x.last_age_s).filter(Number.isFinite);
+  if (!ages.length) throw new Error('risposta di stato non riconosciuta');
+  const maxAgeS = AIS_OUTAGE_SILENCE_MIN * 60;
+  const hubAge = sources.aishub?.last_age_s;
+  let state = 'Up';
+  let ageS = Math.min(...ages);
+  if (ageS > maxAgeS) state = 'Down';
+  else if (hubAge > maxAgeS) {
+    state = 'AISHub down';
+    ageS = hubAge;
   }
-  throw new Error(errors.join('; '));
+  return { state, lastMessageReceived: new Date(Date.now() - ageS * 1000).toISOString(), source: 'openwaters' };
 }
 
 /** Transition (or reconfirm) the outage verdict to "down". Shared by evaluate()
@@ -203,7 +172,7 @@ async function evaluate() {
 // our just-reconnected stream to go quiet again before even checking — and
 // reconfirms against the monitor immediately instead. One extra probe call,
 // made only in this restart-mid-outage case, still respects MIN_PROBE_GAP_MS
-// pacing for every check after it. If both monitors are unreachable, the
+// pacing for every check after it. If the endpoint is unreachable, the
 // rehydrated verdict is left as-is and the next scheduled evaluate() tick
 // retries normally.
 async function reconfirmOnBoot() {

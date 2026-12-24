@@ -2,7 +2,7 @@
 
 // Reconnect backoff shared by the per-area AIS streams (ais-stream.js) and the
 // ship-follow stream (ship-follow.js). Both used to reconnect on a fixed 5s timer,
-// which turns a refused handshake (HTTP 429 — AISstream's per-key connection limit)
+// which turns a refused handshake (HTTP 429 — Open Waters's per-key connection limit)
 // into an endless 5s hammer loop that never recovers. This computes an exponential
 // backoff with jitter, with a longer floor while the last failure was a 429.
 
@@ -13,10 +13,10 @@ function is429(message) {
   return /\b429\b/.test(String(message || ''));
 }
 
-// Classify a WS error / AISstream error message as a key over-use problem (the
+// Classify a WS error / Open Waters error message as a key over-use problem (the
 // per-key connection/rate limit being hit), returning an Italian reason for the
 // log, or null if the error is something else. Covers both the 429 handshake
-// rejection and the JSON error messages AISstream sends when a key is over its
+// rejection and the JSON error messages Open Waters sends when a key is over its
 // connection allowance. Callers use a non-null result to flag the longer backoff.
 function keyAbuseReason(message) {
   const m = String(message || '');
@@ -39,9 +39,9 @@ function backoffDelay(failCount, was429) {
   return Math.max(RECONNECT_DELAY_MS, Math.round(d + jitter));
 }
 
-// Gracefully close an AISStream socket on VOLUNTARY teardown (stop monitoring /
+// Gracefully close an AIS socket on VOLUNTARY teardown (stop monitoring /
 // stop follow / stop heatmap). `ws.close()` sends a WebSocket close frame so
-// AISStream frees the per-account connection slot promptly; `ws.terminate()` is an
+// Open Waters frees the per-account connection slot promptly; `ws.terminate()` is an
 // abrupt RST the server is slow to reap, which makes an immediate restart hit the
 // still-held slot and get a 429. A timer force-terminates if the close handshake
 // stalls (server never replies), so a half-dead socket can't linger. The caller

@@ -74,7 +74,7 @@ La [Mappa delle zone coperte](../manuale/index.html#mappa-delle-zone-coperte) è
 
 **Come funziona la raccolta:** una volta avviata, gira **in background** sul server — anche se nessuno ha la pagina aperta — finché un amministratore non la ferma. Riprende da sola dopo un riavvio del server. Per sicurezza si **spegne automaticamente** se nessun utente è attivo per **10 minuti**.
 
-> **Attenzione:** mentre la raccolta è attiva l'app **scarica dati da tutto il mondo** in continuazione (circa **200–400 MB l'ora**). La funzione richiede una **chiave AISStream di un account separato** (diverso da quello del monitoraggio normale), impostata in `local.properties` come `HEATMAP_AIS_API_KEY`. Senza quella chiave la funzione resta spenta.
+> **Attenzione:** la raccolta è **disattivata di default** e il pulsante di avvio non è utilizzabile. Richiede il **piano World** di Open Waters (il token personale gratuito rifiuta una sottoscrizione mondiale) e `HEATMAP_ENABLED=true` in `app.config.properties`, seguito da un riavvio. Mentre è attiva l'app **scarica dati da tutto il mondo** in continuazione. A raccolta spenta la mappa mostra i dati già raccolti.
 
 ---
 
@@ -165,7 +165,7 @@ La modalità fallback **non è un interruttore unico per tutto il sito**: ogni a
 - **riposiziona** le navi già note tramite scraping su **ShipFinder** e **MyShipTracking** (le due sole fonti esterne che forniscono coordinate);
 - **scopre** navi che l'AIS non ha mai visto affatto, interrogando gli arrivi/partenze del porto dell'area su MyShipTracking — funziona solo se l'area ha un porto riconosciuto e risolto (vedi [Scoperta porti](#scoperta-porti-per-area) sopra; l'icona ⚠ nella schermata Aree ti avvisa quando manca).
 
-Questo copre sia le interruzioni AIS temporanee sia le **zone con copertura AISStream scarsa o assente in modo strutturale** (nessun ricevitore vicino): un'area del genere resta "in fallback" di continuo, silenziosamente, senza generare alcun allarme — è il funzionamento previsto, non un guasto.
+Questo copre sia le interruzioni AIS temporanee sia le **zone con copertura AIS scarsa o assente in modo strutturale** (nessun ricevitore vicino): un'area del genere resta "in fallback" di continuo, silenziosamente, senza generare alcun allarme — è il funzionamento previsto, non un guasto.
 
 ![Aree — colonna Fallback: interruttore on/off, interruttore ⚡ forza, ed etichetta di stato live con badge porto.](images/31-aree-fallback-toggle.png)
 
@@ -195,7 +195,7 @@ Se una sorgente viene sospesa per sospetto blocco, ricevi un **alert dedicato �
 
 **L'alert "Modalità fallback attiva" può essere chiuso senza sparire del tutto**: da amministratore, chiudendo (✕) il banner in alto quando mostra il messaggio di fallback, al suo posto compare una piccola icona **ℹ gialla** accanto al titolo dell'app, in alto. Un click sull'icona riapre lo stesso alert in una finestra. La chiusura è ricordata anche ricaricando la pagina, finché resta la stessa finestra di fallback: se un'area diversa entra in fallback (o quella corrente si chiude e ne riparte una nuova), il banner completo torna a comparire una volta.
 
-> ℹ️ Il **banner di disservizio AIS** (a tutti gli utenti, quando l'intero servizio AISStream ha un problema) resta un meccanismo **separato** e invariato — vedi sopra. La modalità fallback per-area non genera notifiche proprie: è pensata per restare silenziosa anche quando è attiva di continuo su un'area con scarsa copertura.
+> ℹ️ Il **banner di disservizio AIS** (a tutti gli utenti, quando l'intero servizio Open Waters AIS ha un problema) resta un meccanismo **separato** e invariato — vedi sopra. La modalità fallback per-area non genera notifiche proprie: è pensata per restare silenziosa anche quando è attiva di continuo su un'area con scarsa copertura.
 
 ---
 
@@ -209,9 +209,7 @@ Contiene la API key e le preferenze iniziali. Formato `CHIAVE=valore`, una per r
 
 | Chiave | Significato |
 |---|---|
-| `AIS_API_KEY` | Chiave AISStream.io (obbligatoria) — usata dagli stream delle **aree di monitoraggio** |
-| `FOLLOW_AIS_API_KEY` | Chiave AISStream.io per lo stream delle **navi seguite**. Meglio da un **account separato** (vedi nota). Vuota = riusa `AIS_API_KEY` |
-| `HEATMAP_AIS_API_KEY` | Chiave di un account AISStream **separato**, usata **solo** per la Mappa delle zone coperte. Vuota = funzione disattivata. Va scritta "nuda", **senza commenti sulla stessa riga** |
+| `OPEN_WATERS_API_KEY` | Token di Open Waters AIS (obbligatorio): serve gli stream delle **aree di monitoraggio** e delle **navi seguite**. Si crea gratis su openwaters.io/account. Va scritto "nudo", **senza commenti sulla stessa riga** |
 | `BBOX_PRESET` | Area mostrata all'avvio (chiave di un'area, es. `bari`) |
 | `IMPORT_VF_DATA` / `IMPORT_MT_DATA` | `true`/`false` — abilitano l'import VesselFinder / MarineTraffic |
 | `IMPORT_SF_DATA` | `true`/`false` — import ShipFinder + posizione per ri-localizzare le navi seguite perse |
@@ -227,7 +225,9 @@ Contiene la API key e le preferenze iniziali. Formato `CHIAVE=valore`, una per r
 | `COOKIE_SECURE` | `true`/`false` — invia il cookie di sessione solo su HTTPS; impostare a `true` dietro TLS |
 | `SESSION_TTL_DAYS` | Durata in giorni della sessione di login. Default `30` |
 
-> **💡 Consigliato: tre chiavi da tre account AISStream separati.** AISStream limita le connessioni **per account, non per chiave**. L'app apre tre stream indipendenti — **monitoraggio aree** (`AIS_API_KEY`), **navi seguite** (`FOLLOW_AIS_API_KEY`) e **mappa di copertura** (`HEATMAP_AIS_API_KEY`). Se due usano chiavi dello **stesso account**, competono per lo stesso slot e uno viene continuamente rifiutato. Dai a ciascuna funzione una chiave di un **account dedicato**.
+> **💡 Limiti del token gratuito.** 2 connessioni, 400 gradi² di aree in totale, 50 navi seguite. Oltre i limiti l'app esclude le aree più grandi e le navi silenziose da più tempo, e lo segnala in **Diagnostica AIS**. Usa **un token diverso per ogni installazione** dell'app. L'uso commerciale, compresi siti e strumenti interni di enti non profit, richiede un piano a pagamento.
+>
+> Le vecchie chiavi AISStream (`AIS_API_KEY`, `FOLLOW_AIS_API_KEY`, `HEATMAP_AIS_API_KEY`) non sono più usate: senza `OPEN_WATERS_API_KEY` l'app non si avvia.
 
 ### `app.config.properties` — parametri di funzionamento
 
@@ -242,9 +242,11 @@ Contiene soglie e parametri (finestre temporali, raggi, retention, banchine, pes
 | `PORT_WINDOW_HOURS` | Ore di permanenza tra le "presenti" per una nave in porto | `24` |
 | `POLL_INTERVAL_MS` | Intervallo di aggiornamento dell'interfaccia (ms) | `300000` |
 | `AIS_OUTAGE_CHECK` | Attiva il rilevamento dei disservizi AIS | `true` |
-| `AIS_OUTAGE_SILENCE_MIN` | Minuti senza segnali prima di interrogare il monitor di uptime | `10` |
-| `AIS_UPTIME_SELFHOST_URL` | URL di una tua istanza self-hosted del monitor (interrogata per prima) | _(vuoto)_ |
-| `AIS_UPTIME_URL` | URL del monitor di uptime pubblico, usato come ripiego | `https://aisuptime.buttermilkgreen.fyi` |
+| `AIS_OUTAGE_SILENCE_MIN` | Minuti senza segnali prima di controllare lo stato di Open Waters | `10` |
+| `AIS_MAX_AREA_SQDEG` | Superficie totale massima delle aree, in gradi² (`0` = illimitata) | `400` |
+| `AIS_MAX_MMSI` | Navi seguite massime nello stream (`0` = illimitate) | `50` |
+| `SEARCH_LOOKUP_TIMEOUT_SEC` | Attesa massima della posizione quando si cerca o ri-segue una nave | `420` |
+| `HEATMAP_ENABLED` | Abilita la raccolta della mappa di copertura (richiede il piano World) | `false` |
 | `AREA_SILENT_THRESHOLD_MIN` | Minuti senza segnale AIS prima che un'area sia "in [modalità fallback](#diagnostica-ais)" | `20` |
 | `FALLBACK_MAX_REQ_PER_HOUR` | Tetto massimo di richieste/ora (ShipFinder+MyShipTracking insieme, tutte le aree) in modalità fallback | `90` |
 | `FALLBACK_CIRCUIT_TRIP_COUNT` | Fallimenti 403/429 (su navi distinte) che sospendono una sorgente | `5` |
@@ -306,4 +308,4 @@ Da **⚙ Impostazioni → Backup** (visibile solo agli amministratori) **scarich
 
 ## Crediti
 
-Il rilevamento dei disservizi AIS (il banner di disservizio) si appoggia al progetto **[AISStream-Uptime](https://github.com/buttermilkgreen/AISStream-Uptime)** di buttermilkgreen, un monitor di uptime per il servizio AISStream. L'app non ne incorpora il codice: consulta soltanto la API pubblica della sua istanza ospitata (`https://aisuptime.buttermilkgreen.fyi`) per capire se l'eventuale silenzio dei dati dipende da un guasto del servizio o semplicemente da un'area poco trafficata. Il progetto è open source (licenza MIT) e puoi **ospitarlo tu stesso**: indica l'URL della tua istanza in `AIS_UPTIME_SELFHOST_URL`.
+I dati AIS provengono da **[Open Waters AIS](https://openwaters.io/ais/)**, che aggrega **[AISHub](https://www.aishub.net)**, ricevitori volontari ed enti costieri nordici; l'attribuzione è mostrata su ogni mappa. Quando un monitoraggio resta silenzioso, l'app legge lo stato pubblico di Open Waters per capire se dipende da un guasto del servizio o da un'area poco trafficata.

@@ -110,7 +110,7 @@ An **area** is the geographic box you want to watch (a port, a stretch of sea). 
 
 1. Sidebar → **🗺 Followed ships**.
 2. In the search bar, type the ship's **name** or **MMSI** and press **🔍 Search**.
-3. Wait for the results window to fetch identity and **live position** (up to ~90s).
+3. Wait for the results window to fetch identity and **live position** (up to ~7 minutes).
 4. When **🗺 Follow ship** becomes enabled, press it: the ship is added to your followed list.
 
 ![Ship search results window: identity, data from external sources, and incoming live position.](images/04-risultati_ricerca_nave.en.png)
@@ -359,7 +359,7 @@ At the top of the section there's a **search bar**: type **name** or **MMSI** an
 
 1. A results window opens that stays open while we gather data. If the name matches several ships, pick the right one.
 2. The card fills in **progressively**: identity and data from VesselFinder / MarineTraffic / Global Fishing Watch (with an icon showing where it was found), any **sanctions** or **PSC** alerts, and the **live position** on a mini-map.
-3. The position is fetched in real time from AISstream: it can take up to ~90s. If the ship isn't transmitting, a warning with **↻ Retry** appears.
+3. The position is fetched in real time from Open Waters AIS: it can take up to ~7 minutes, because many positions arrive in bursts about every 5 minutes. If the ship isn't transmitting, a warning with **↻ Retry** appears.
 4. When the position is available, **🗺 Follow ship** becomes enabled: click it to add it to your followed list.
 
 Closing the window (**Cancel**, **✕**, clicking outside, or **Esc**) stops the search without following anything.
@@ -369,7 +369,7 @@ Closing the window (**Cancel**, **✕**, clicking outside, or **Esc**) stops the
 When you re-follow a ship that was in **Previously followed** (open its detail and press **🗺 Follow ship**), the app **immediately** puts it back among the followed ones and starts searching for its position in the background:
 
 - if the ship is transmitting, it stays among the followed ones and the position updates;
-- if it does **not** transmit within ~90 seconds, it **goes back to "Previously followed"** and you get a **notification** that it wasn't found.
+- if it does **not** transmit within ~7 minutes, it **goes back to "Previously followed"** and you get a **notification** that it wasn't found.
 
 ### 🔀 Search ships by transit areas
 
@@ -545,7 +545,7 @@ The **Readings** tab gathers everything about the ship's raw position: the track
 
 > The **last known position** markers for ShipFinder/MyShipTracking shown on the map follow the **same time window** selected for the track (preset, custom interval, or replay segment): narrowing the window only shows sightings that fall within it, exactly as with AIS positions. The **📍 Locate via …** button always shows the just-fetched position regardless.
 
-**Readings table** — every position received, in chronological order, with a **Source** column (colored dot + label: green = AISStream, orange = ShipFinder, teal = MyShipTracking) so you can immediately tell real AIS data apart from a backup fix. Navigate with **← Prev** and **Next →**.
+**Readings table** — every position received, in chronological order, with a **Source** column (colored dot + label: green = AIS, orange = ShipFinder, teal = MyShipTracking) so you can immediately tell real AIS data apart from a backup fix. Navigate with **← Prev** and **Next →**.
 
 - **Click a row** (with a known position) → the ship in the replay above jumps exactly to that point. Handy to see at a glance where the ship was at a precise moment, without manually dragging the slider.
 - **📄 icon** on the row → opens the raw data received (full JSON). For simple position messages, the useful fields are already in the grid; the raw data mainly matters for static messages (name, dimensions, destination…).
@@ -607,6 +607,8 @@ Press 🗑 on the area's row. **Removing the area also deletes all related histo
 ![World coverage map: grid colored from blue (few AIS messages) to red (many).](images/18_mappa_zone_coperte.en.png)
 
 Opens from **🌐 Coverage map**. Shows a **world map** where each cell is colored according to **how many AIS messages are received** in that zone: from **blue** (few) to **red** (many). Useful for seeing at a glance where AIS coverage is good and where there are "holes".
+
+> ℹ️ Collection of new data is **off by default**: the map shows previously collected data, which may not reflect current coverage.
 
 As a user, you can **open the map and see the current data** (read-only for you). The map is also available **without login** at `/heatmap`. Starting and stopping data collection is reserved to administrators.
 
@@ -719,7 +721,7 @@ To stop, press **Unlink** (or `/stop`). Use **Send test** to check the link.
 
 ### AIS outage banner
 
-If an active monitoring session receives **no AIS signal at all** for a few minutes, the app checks the service status with an independent uptime monitor. Only if that also confirms the outage does a yellow warning appear at the top of monitoring pages. If the area is simply quiet but the service is up, no warning appears.
+If an active monitoring session receives **no AIS signal at all** for a few minutes, the app checks the service status with the data provider (Open Waters AIS). Only if that also confirms the outage does a yellow warning appear at the top of monitoring pages. If the area is simply quiet but the service is up, no warning appears.
 
 The same warning also appears if a monitoring session or the **followed ships** stream gets stuck repeatedly reconnecting for a few minutes — never stabilizing, even when each individual attempt only lasts a few seconds (in this case, no external confirmation is needed, since one of our own connections failing to stabilize is an unambiguous signal). In both cases you can dismiss the warning with **✕**; it disappears on its own once the connection stabilizes.
 

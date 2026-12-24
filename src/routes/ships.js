@@ -269,11 +269,11 @@ router.get('/ships/expected', (req, res) => {
 
 // ── Ship search ───────────────────────────────────────────────────────────────
 // Search a ship by name or MMSI/IMO across the local fleet + MarineTraffic, then
-// recover its live position from AISstream and let the user follow it. Two steps:
+// recover its live position from Open Waters and let the user follow it. Two steps:
 //   1. /search/candidates — fast JSON list (local DB + MT global_search) to pick
 //      from when a name matches several ships.
 //   2. /search/recover    — SSE stream that progressively emits identity from each
-//      source (VF/MT/GFW) + sanctions/PSC screening, registers an AISstream
+//      source (VF/MT/GFW) + sanctions/PSC screening, registers an AIS
 //      worldwide-box lookup for the MMSI, and pushes the position the moment a
 //      live fix arrives. Closing the stream (Cancel / window close) aborts the
 //      lookup; no fix within SEARCH_LOOKUP_TIMEOUT_MS emits a `timeout` event.
@@ -296,7 +296,7 @@ router.get('/ships/search/candidates', async (req, res) => {
     });
   }
   // A bare 9-digit MMSI the local fleet has never seen: still offer it so the
-  // user can recover its position via AISstream.
+  // user can recover its position via Open Waters.
   if (/^\d{9}$/.test(q) && !map.has(q)) {
     map.set(q, { mmsi: Number(q), name: null, imo: null, ship_type: null, flag: null, hasLocalPos: false, sources: ['mmsi'] });
   }
@@ -362,7 +362,7 @@ router.get('/ships/search/recover', async (req, res) => {
     if (lookupCb && mmsi) shipFollow.removeLookup(mmsi, lookupCb);
   }
   // The whole point of the SSE lifecycle: closing the connection (Cancel button,
-  // window close, navigation) aborts the worldwide AISstream lookup.
+  // window close, navigation) aborts the worldwide Open Waters lookup.
   req.on('close', cleanup);
 
   // Resolve the MMSI from an MT-only candidate (global_search gave us a shipId
@@ -527,7 +527,7 @@ router.get('/ships/search/recover', async (req, res) => {
   }
   Promise.allSettled(tasks).then(() => { if (!closed) send('sources-done', {}); });
 
-  // Register the AISstream worldwide-box lookup for the live position. We do NOT
+  // Register the Open Waters worldwide-box lookup for the live position. We do NOT
   // clear the timeout on a fix: the timer is the guaranteed teardown of the
   // worldwide subscription, so it must always fire even after a position arrives
   // (otherwise an idle open SSE would keep the worldwide box alive indefinitely).

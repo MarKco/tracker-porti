@@ -15,12 +15,12 @@ function keySourceLabel(src) {
 }
 
 // One connection block (header + key fingerprint + alerts + status grid) for a
-// single AISStream key/account. `h` is the per-stream health object; `extra` is an
+// single AIS stream. `h` is the per-stream health object; `extra` is an
 // array of {label, value} rows appended to the grid (e.g. followed-ship counts).
 function streamBlock(title, h, extra = []) {
   if (!h) return '';
 
-  // Heatmap with no key configured: nothing to monitor, say so and stop.
+  // Heatmap disabled: nothing to monitor, say so and stop.
   if (h.enabled === false) {
     return `
       <div class="health-section">
@@ -222,6 +222,7 @@ async function fetchHealth() {
     const followBlock = streamBlock(t('health.streamFollow'), h.follow, [
       { label: t('health.followed'), value: (h.follow?.followedCount || 0).toLocaleString() },
       { label: t('health.followStale'), value: (h.follow?.staleCount || 0).toLocaleString() },
+      ...(h.follow?.droppedCount ? [{ label: t('health.followDropped'), value: h.follow.droppedCount.toLocaleString() }] : []),
     ]);
 
     const heatBlock = streamBlock(t('health.streamHeatmap'), h.heatmap);

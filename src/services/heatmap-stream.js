@@ -2,7 +2,7 @@
 
 // GLOBAL COVERAGE HEATMAP — "mappa delle zone coperte".
 //
-// A single AISStream WebSocket subscribed to the whole globe. Every position
+// A single AIS WebSocket subscribed to the whole globe. Every position
 // report's lat/lon is mapped to a fixed grid cell (floor(coord / GRID_DEG)) and
 // that cell's in-memory counter is bumped, batch-flushed to the SEPARATE heatmap
 // database (heatmap-db.js) every FLUSH_MS — NEVER one write per message: a
@@ -18,9 +18,8 @@
 // Viewers (admins holding the live-stats SSE) only receive stats; they do NOT
 // start or stop the firehose.
 //
-// The key (HEATMAP_AIS_API_KEY) must be from a SEPARATE AISStream account: the
-// connection limit is per-account, so a key on the same account as AIS_API_KEY
-// is rejected (and would starve area monitoring).
+// OFF by default (HEATMAP_ENABLED=false): a world-sized box needs an Open Waters
+// World plan. Already collected cells stay visible while collection is disabled.
 
 const WebSocket = require('ws');
 
@@ -30,7 +29,7 @@ const appLog = require('./app-log');
 const { broadcastLog } = require('../realtime');
 const { keyAbuseReason, backoffDelay, closeSocket } = require('./ais-backoff');
 const { traceKey } = require('./key-trace');
-const { HEATMAP_API_KEY, HEATMAP_API_KEY_SOURCE, maskKey, HEATMAP, AIS_URL } = require('../config');
+const { HEATMAP_API_KEY, HEATMAP_API_KEY_SOURCE, maskKey, HEATMAP, AIS_URL, AIS_USER_AGENT } = require('../config');
 
 const GRID = HEATMAP.GRID_DEG;
 const META_KEY = 'heatmap_collecting';
@@ -58,7 +57,7 @@ const s = {
   // Consecutive connections that closed having received ZERO messages — the
   // signature of a key on an already-connected account (per-account limit) or an
   // invalid key (opens, then 1006 with no error frame). Drives exponential
-  // backoff + a clear diagnosis so a bad key can't hammer AISStream every 5s.
+  // backoff + a clear diagnosis so a bad key can't hammer the provider every 5s.
   consecutiveFailures: 0,
   bytesReceived: 0,
   msgReceived: 0,
@@ -99,7 +98,7 @@ function connect() {
   // state of the current one — that race orphaned a still-open socket while a
   // second one took its place, permanently wasting one of the account's
   // connection slots.
-  const ws = new WebSocket(AIS_URL);
+  const ws = new WebSocket(AIS_URL, { headers: { 'User-Agent': AIS_USER_AGENT } });
   s.wsClient = ws;
 
   ws.on('open', () => {
@@ -119,7 +118,7 @@ function connect() {
     s.wsClient.send(JSON.stringify(sub));
     traceKey(HEATMAP_API_KEY, 'heatmap', 'SUBSCRIBE');
     s.abuseReason = null;
-    appLog.warn('HEATMAP', 'Mappa zone coperte: stream AISStream worldwide AVVIATO', {
+    appLog.warn('HEATMAP', 'Mappa zone coperte: stream AIS mondiale AVVIATO', {
       riconnessione: s.reconnectCount,
       key: KEY_TAG,
     });
@@ -129,7 +128,7 @@ function connect() {
         path: '/ais/heatmap/connect',
         status: 200,
         duration_ms: 0,
-        response_body: `[heatmap] Connesso ad AISStream.io | key: ${KEY_TAG} | bounding box: mondiale | tipi: ` + HEATMAP.MSG_TYPES.join(','),
+        response_body: `[heatmap] Connesso a Open Waters AIS | key: ${KEY_TAG} | bounding box: mondiale | tipi: ` + HEATMAP.MSG_TYPES.join(','),
       })
     );
 
@@ -162,7 +161,7 @@ function connect() {
       const abuse = keyAbuseReason(parsed.error);
       if (abuse) s.abuseReason = abuse;
       traceKey(HEATMAP_API_KEY, 'heatmap', 'API_ERROR', { error: s.lastError, ...(abuse ? { problema: abuse } : {}) });
-      appLog.error('HEATMAP', 'Errore API AISStream (heatmap)', { error: s.lastError, key: KEY_TAG, ...(abuse ? { problema: abuse } : {}) });
+      appLog.error('HEATMAP', 'Errore API Open Waters (heatmap)', { error: s.lastError, key: KEY_TAG, ...(abuse ? { problema: abuse } : {}) });
       broadcastLog(
         db.insertLog({ method: 'AIS', path: '/ais/heatmap/api-error', status: 401, duration_ms: 0, response_body: s.lastError })
       );
@@ -216,7 +215,7 @@ function connect() {
       }
       // Share the exponential backoff + 429 floor with the other two streams: a
       // 429/over-use failure (s.abuseReason set) raises the floor to
-      // RECONNECT_429_DELAY_MS so we stop reconnecting INTO AISStream's not-yet-freed
+      // RECONNECT_429_DELAY_MS so we stop reconnecting INTO the provider's not-yet-freed
       // per-account slot — the very thing that produces a 429 loop on a key that is
       // actually fine and on its own account.
       const was429 = !!s.abuseReason;
@@ -227,9 +226,8 @@ function connect() {
       // and alarming, especially now the key is confirmed on its own account.
       if (s.consecutiveFailures === 3 && !was429) {
         s.lastError =
-          'Connessione chiusa subito senza dati ripetutamente: la chiave è probabilmente su un account ' +
-          'AISStream già connesso (limite di connessioni per-account) oppure non è valida. ' +
-          'Usa la chiave di un account separato.';
+          'Connessione chiusa subito senza dati ripetutamente: il token non è valido oppure il piano ' +
+          'Open Waters non consente una sottoscrizione mondiale (serve il piano World).';
         s.lastErrorAt = new Date().toISOString();
         appLog.error('HEATMAP', s.lastError, { tentativi: s.consecutiveFailures });
       }
@@ -278,7 +276,7 @@ function flush() {
 
 /** Start background collection and persist the desired state. */
 function startCollection() {
-  if (!isEnabled()) return { ok: false, error: 'Chiave AISStream heatmap non configurata' };
+  if (!isEnabled()) return { ok: false, error: 'Raccolta mappa zone coperte disattivata (HEATMAP_ENABLED=false)' };
   db.setMeta(META_KEY, '1');
   s.consecutiveFailures = 0;
   s.lastError = null;

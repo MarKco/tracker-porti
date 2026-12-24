@@ -6,19 +6,19 @@
   <img src="../../public/icons/icon-512.png" alt="Tracker Porti" width="160">
 </p>
 
-App per tracciare navi via [AISStream.io](https://aisstream.io). L'area di monitoraggio è configurabile con bounding box arbitrarie (vedi [Bounding box](#bounding-box)), quindi utilizzabile per qualsiasi porto — nessuna area è pre-configurata: si **aggiungono a runtime** dalla schermata **🗺 Aree** (senza riavviare l'app). È possibile monitorare **più aree contemporaneamente**: ogni area ha il proprio stream AIS indipendente.
+App per tracciare navi via [Open Waters AIS](https://openwaters.io/ais/). L'area di monitoraggio è configurabile con bounding box arbitrarie (vedi [Bounding box](#bounding-box)), quindi utilizzabile per qualsiasi porto — nessuna area è pre-configurata: si **aggiungono a runtime** dalla schermata **🗺 Aree** (senza riavviare l'app). È possibile monitorare **più aree contemporaneamente**: tutte condividono una sola connessione AIS.
 
 ## 🏗️ Architettura
 
 ```
-Browser ←──polling 5min──→ Express (Node.js) ←──WebSocket──→ AISStream.io
+Browser ←──polling 5min──→ Express (Node.js) ←──WebSocket──→ Open Waters AIS
                                  │         └──node-libcurl──→ MarineTraffic (Cloudflare)
                                  │         └──https───────────→ VesselFinder
                                  │         └──https (token)───→ Global Fishing Watch API
                              SQLite (ais_data.db)
 ```
 
-Il browser **non** può connettersi direttamente ad AISStream (CORS policy). Il backend fa da proxy: mantiene la connessione WebSocket e salva i dati in SQLite. Il frontend fa polling HTTP ogni 5 minuti. Il backend arricchisce inoltre i dati nave con scraping da VesselFinder/MarineTraffic (vedi [Integrazione MarineTraffic / VesselFinder](#integrazione-marinetraffic--vesselfinder)).
+Il browser **non** può connettersi direttamente ad Open Waters AIS (CORS policy). Il backend fa da proxy: mantiene la connessione WebSocket e salva i dati in SQLite. Il frontend fa polling HTTP ogni 5 minuti. Il backend arricchisce inoltre i dati nave con scraping da VesselFinder/MarineTraffic (vedi [Integrazione MarineTraffic / VesselFinder](#integrazione-marinetraffic--vesselfinder)).
 
 ## 🧰 Stack
 
@@ -44,7 +44,7 @@ Il browser **non** può connettersi direttamente ad AISStream (CORS policy). Il 
 │   ├── middleware/
 │   │   └── api-logger.js      # Logging + broadcast di ogni chiamata /api
 │   ├── services/
-│   │   ├── ais-stream.js      # Gestione connessione WebSocket AISStream + riconnessione
+│   │   ├── ais-stream.js      # Gestione connessione WebSocket Open Waters AIS + riconnessione
 │   │   ├── ship-analysis.js   # haversine, isInPort, computeDirection
 │   │   ├── risk-score.js      # Score rischio trasporto armi (0–100) da firme AIS + dati VF/MT + sanzioni + PSC
 │   │   ├── enrichment.js      # Arricchimento proattivo VF/MT alla prima rilevazione nave
@@ -104,8 +104,7 @@ La configurazione sta nel file `local.properties` nella root (formato `CHIAVE=va
 
 | Chiave | Descrizione | Default |
 |---|---|---|
-| `AIS_API_KEY` | API key di [AISStream.io](https://aisstream.io) (obbligatoria) — usata dagli stream delle **aree di monitoraggio** | — |
-| `FOLLOW_AIS_API_KEY` | API key di un **account AISStream separato** per lo stream delle **navi seguite** (`services/ship-follow.js`). Vuota = riusa `AIS_API_KEY`. Consigliata da un account dedicato: il limite di connessioni di AISStream è **per-account**, quindi condividere la chiave con gli stream delle aree fa rifiutare l'handshake del follow con un **429 in loop** (vedi nota sotto). | *(riusa `AIS_API_KEY`)* |
+| `OPEN_WATERS_API_KEY` | Token di [Open Waters AIS](https://openwaters.io/ais/) (obbligatorio), gratuito per uso non commerciale. Un solo token serve gli stream delle **aree di monitoraggio** e delle **navi seguite**. Valore nudo, niente commenti inline. | — |
 | `BBOX_PRESET` | Chiave dell'area attiva all'avvio, tra quelle definite in `bounding-boxes.json`/catalogo DB | *(vuoto — nessuna area finché non ne aggiungi una)* |
 | `IMPORT_VF_DATA` | Abilita scraping VesselFinder (`true`/`false`) | `false` |
 | `IMPORT_MT_DATA` | Abilita scraping MarineTraffic (`true`/`false`) | `false` |
@@ -125,16 +124,21 @@ La configurazione sta nel file `local.properties` nella root (formato `CHIAVE=va
 | `ADMIN_PASSWORD` | Password dell'amministratore predefinito, **obbligatoria alla prima creazione dell'account** (nessun default incluso nel codice: un deploy senza questa chiave e senza admin preesistente **non parte**, vedi sotto) | *(obbligatoria)* |
 | `COOKIE_SECURE` | Forza sempre il flag `Secure` sul cookie di sessione. **Di norma non serve**: il flag è applicato **automaticamente** quando la richiesta arriva in HTTPS (`X-Forwarded-Proto`). Impostare a `true` solo se il proxy termina il TLS ma **non** inoltra `X-Forwarded-Proto`. Lasciare `false` per deploy in chiaro/locali, altrimenti il browser scarta il cookie e il login non funziona (`true`/`false`) | `false` |
 | `SESSION_TTL_DAYS` | Durata in giorni della sessione di login | `30` |
-| `HEATMAP_AIS_API_KEY` | API key di un **account AISStream separato** per la Mappa delle zone coperte (vedi [sezione dedicata](#-mappa-delle-zone-coperte-copertura-aisstream)). Vuota = funzione disattivata. Valore nudo, niente commenti inline. | *(vuota)* |
 
-> ⚠️ **Consigliato: tre chiavi da tre account AISStream separati.** Il limite di connessioni di AISStream è **per-account, non per-chiave**. L'app apre tre tipi di stream WebSocket indipendenti — **monitoraggio aree** (`AIS_API_KEY`), **navi seguite** (`FOLLOW_AIS_API_KEY`) e **mappa di copertura** (`HEATMAP_AIS_API_KEY`) — e se due di questi usano chiavi dello **stesso account** competono per lo stesso slot di connessione: il secondo handshake viene rifiutato (429 in loop / chiusura `1006` senza frame di errore). Per far convivere le tre funzioni assegna a ciascuna una chiave di un **account AISStream distinto**. Lasciare vuota `FOLLOW_AIS_API_KEY` o `HEATMAP_AIS_API_KEY` mantiene la rispettiva funzione su `AIS_API_KEY` (follow) o disattivata (heatmap).
+> ⚠️ **Limiti del token personale gratuito.** 2 connessioni contemporanee (l'app le usa entrambe: aree + navi seguite), 400 gradi² di aree in totale, 50 navi seguite, 50 messaggi/s. Oltre i limiti di superficie o di navi il server rifiuta l'**intera** sottoscrizione, quindi l'app si limita da sola (`AIS_MAX_AREA_SQDEG`, `AIS_MAX_MMSI`): esclude le aree più grandi e le navi silenziose da più tempo, e lo segnala in Diagnostica AIS. Usa **un token diverso per ogni istanza** dell'app (es. sviluppo e produzione). L'uso commerciale, compresi siti e strumenti interni di enti non profit, [richiede un piano](https://openwaters.io/terms/commercial-use/).
+>
+> ⚠️ **Cadenza dei dati.** Fuori dai Paesi nordici gran parte delle posizioni arriva da AISHub, a ondate ogni ~5 minuti e non in continuo: tracce, replay e rendezvous sono meno dettagliati di un feed in tempo reale.
+>
+> ℹ️ **Dati statici.** AISHub trasmette sullo stream quasi solo posizioni. Tipo nave, IMO, nominativo, destinazione e dimensioni arrivano quindi dallo snapshot `/v1/vessels`, letto da [`static-backfill.js`](../../src/services/static-backfill.js) entro un minuto dalla comparsa di navi nuove e comunque ogni 10 minuti. Aggiorna solo navi già note, senza toccare posizione né ultimo avvistamento.
+>
+> ℹ️ **Migrazione da AISStream.** aisstream.io chiude il 31 dicembre 2026. `AIS_API_KEY`, `FOLLOW_AIS_API_KEY` e `HEATMAP_AIS_API_KEY` non sono più lette: senza `OPEN_WATERS_API_KEY` l'app non si avvia. L'endpoint usato (`/v0/stream`) mantiene il formato dei messaggi AISStream.
 
 `BBOX_PRESET`, `IMPORT_VF_DATA` e `IMPORT_MT_DATA` sono modificabili anche dalla UI (cambio area / modal Impostazioni) e vengono ri-persistiti nel file. `PORT` (variabile d'ambiente) imposta la porta HTTP (default 3000). Le chiavi `ADMIN_*`, `COOKIE_SECURE` e `SESSION_TTL_DAYS` si leggono solo all'avvio (non modificabili dalla UI).
 
 Esempio `local.properties`:
 
 ```properties
-AIS_API_KEY=la_tua_api_key
+OPEN_WATERS_API_KEY=il_tuo_token
 IMPORT_VF_DATA=true
 IMPORT_MT_DATA=true
 ```
@@ -231,12 +235,13 @@ Max 10.000 record per tipo di messaggio. Rotazione automatica (cancella i più v
 | Ritardo riconnessione WebSocket | `src/services/ais-stream.js`      | `setTimeout(startStream, 5000)`       | 5000 ms        |
 | Rilevamento disservizio AIS     | `app.config.properties`           | `AIS_OUTAGE_CHECK`                    | `true`         |
 | Minuti di silenzio prima del check disservizio | `app.config.properties` | `AIS_OUTAGE_SILENCE_MIN`            | 10 min         |
-| URL monitor self-hosted (ibrido, prioritario) | `app.config.properties` | `AIS_UPTIME_SELFHOST_URL`            | _(vuoto)_      |
-| URL monitor uptime AISStream pubblico (ripiego) | `app.config.properties` | `AIS_UPTIME_URL`                    | `https://aisuptime.buttermilkgreen.fyi` |
+| Superficie massima delle aree (gradi², 0 = illimitata) | `app.config.properties` | `AIS_MAX_AREA_SQDEG`       | 400            |
+| Navi seguite massime nello stream (0 = illimitate) | `app.config.properties` | `AIS_MAX_MMSI`                 | 50             |
+| Endpoint stream / API HTTP / User-Agent (opzionali, da aggiungere a mano) | `app.config.properties` | `AIS_URL` / `AIS_API_URL` / `AIS_USER_AGENT` | Open Waters / Open Waters / `ais-tracker/1.0` |
 | Max record per tipo messaggio   | `src/db.js`                       | `pruneStmt.run(..., 10000)`           | 10.000         |
 | Max punti track mappa           | `src/routes/ships.js` (`/track`)  | `Math.min(..., 2000)` e default `500` | 500 punti      |
 | TTL cache scraping VF/MT        | `src/config.js`                   | `SCRAPE_CACHE_TTL`                    | 6 ore          |
-| Timeout recupero posizione (cerca/ri-segui nave) | `app.config.properties`  | `SEARCH_LOOKUP_TIMEOUT_SEC`  | 90 s           |
+| Timeout recupero posizione (cerca/ri-segui nave) | `app.config.properties`  | `SEARCH_LOOKUP_TIMEOUT_SEC`  | 420 s          |
 | Freschezza posizione follow (oltre la soglia → ri-acquisizione worldwide) | `app.config.properties` | `FOLLOW_FRESH_MIN`   | 60 min         |
 | Auto-stop follow silente → "passate" (esce dal net worldwide) | `app.config.properties` | `FOLLOW_STALE_HOURS`  | 4320 h (~6 mesi) |
 | Default cooldown scrape SF/MST per nave (impostabile a runtime, vedi Impostazioni) | `app.config.properties` | `SF_REACQUIRE_THROTTLE_MIN` | 60 min |
@@ -269,6 +274,7 @@ Max 10.000 record per tipo di messaggio. Rotazione automatica (cancella i più v
 | Intervallo auto-backup su disco | `app.config.properties`           | `BACKUP_INTERVAL_MIN`                 | 120 min (2h)   |
 | Max byte body request/response nel log | `app.config.properties`    | `MAX_BODY_BYTES`                      | 2048           |
 | Max record log API              | `app.config.properties`           | `MAX_API_LOG_RECORDS`                 | 1.000          |
+| Raccolta mappa zone coperte | `app.config.properties` | `HEATMAP_ENABLED` | `false` |
 | Griglia copertura (lato cella in gradi) | `app.config.properties`   | `HEATMAP_GRID_DEG`                    | 0.25° (≈28 km) |
 | Intervallo flush celle copertura su DB | `app.config.properties`    | `HEATMAP_FLUSH_SEC`                   | 10 s           |
 | Intervallo statistiche live copertura | `app.config.properties`     | `HEATMAP_STATS_SEC`                   | 2 s            |
@@ -295,7 +301,7 @@ L'interfaccia è organizzata per **nave** (MMSI), non per singola lettura:
 | --------------------| -----------------------------------------------------------------------------------|
 | **Navi presenti**  | Navi viste negli ultimi **6 ore**, **oppure** navi "in porto" viste nelle ultime **24 ore**. Toolbar con **ricerca** (nome/MMSI/IMO/destinazione) e **filtri** (fascia di rischio, solo in porto, solo segnalate) + **export CSV della vista filtrata** (vedi [Ricerca, filtri ed export](#-ricerca-filtri-ed-export-liste)) |
 | **Navi passate**   | Navi che non rientrano nel criterio "presenti" (complemento). Stessa toolbar di ricerca/filtri/export (senza il filtro "in porto") |
-| **Dettaglio nave** | Organizzato in **tab**: **Generale** (info statiche nave — tipo, IMO, callsign, dimensioni, destinazione… — + **tabella dati aggregati** con i campi principali riconciliati tra tutte le fonti abilitate, vedi sotto + **andamento dello [score di rischio nel tempo](#-storico-dello-score-di-rischio)** + note + storico visite nelle aree monitorate), **Letture** (mappa track con soste collassate e replay, **fissa in alto mentre la tabella sotto scorre** — vedi sotto — + tabella paginata delle letture AIS grezze, con colonna **Fonte** che distingue AISStream da fix di backup ShipFinder/MyShipTracking) più **un tab per fonte esterna abilitata** (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking, Equasis, Global Fishing Watch — il tab di una fonte disattivata non compare). La **destinazione è cliccabile** (vedi sotto). Bottone **📄 Report** per generare un [report stampabile/PDF](#-report-pdf-della-nave) |
+| **Dettaglio nave** | Organizzato in **tab**: **Generale** (info statiche nave — tipo, IMO, callsign, dimensioni, destinazione… — + **tabella dati aggregati** con i campi principali riconciliati tra tutte le fonti abilitate, vedi sotto + **andamento dello [score di rischio nel tempo](#-storico-dello-score-di-rischio)** + note + storico visite nelle aree monitorate), **Letture** (mappa track con soste collassate e replay, **fissa in alto mentre la tabella sotto scorre** — vedi sotto — + tabella paginata delle letture AIS grezze, con colonna **Fonte** che distingue Open Waters AIS da fix di backup ShipFinder/MyShipTracking) più **un tab per fonte esterna abilitata** (VesselFinder, MarineTraffic, ShipFinder, MyShipTracking, Equasis, Global Fishing Watch — il tab di una fonte disattivata non compare). La **destinazione è cliccabile** (vedi sotto). Bottone **📄 Report** per generare un [report stampabile/PDF](#-report-pdf-della-nave) |
 
 **Tab Letture** — cliccare una riga della tabella (con posizione nota) sposta il marker della nave nel replay soprastante esattamente su quel punto (`seekTrackTo` in `public/js/maps.js`): salto diretto alle coordinate grezze della lettura, non un'interpolazione lungo il percorso animato — funziona anche per fix ShipFinder/MyShipTracking non inclusi nel percorso disegnato (toggle "Includi SF/MST" spento). Non tocca lo slider/la progressione dell'animazione (dati privati alla chiusura `setupTrackAnim`): premere ▶ dopo un seek riprende da dove l'animazione era rimasta. L'icona 📄 su ogni riga apre il dettaglio JSON grezzo, disaccoppiata dal click sulla riga (che esegue il seek). La mappa (`#detail-map`) sta in `position: sticky` **dentro il proprio box di scroll** (`#detail-panel-readings { max-height: calc(100vh - 240px); overflow-y: auto }`), non nello scroll di pagina: `#app` ha `overflow:auto` ma — poiché `body`/`#layout` usano `min-height:100vh` e non un'altezza fissa — il contenuto di `#app` non eccede mai il proprio box, quindi `#app` non scrolla mai davvero e la pagina scrolla a livello documento; CSS considera comunque `#app` come "ancestor di scroll" più vicino per lo sticky (basta `overflow:auto`, anche se inerte), quindi uno sticky "nudo" seguirebbe la pagina invece di restare fisso — da qui il box di scroll dedicato.
 | **Traffico**       | Statistiche aggregate: card riepilogo, grafico arrivi per ora del giorno, arrivi per tipo nave; **distribuzione score rischio** (tile verde/giallo/rosso sulle navi degli ultimi 7 giorni), **principali fattori di rischio** (frequenza), **arrivi giornalieri** (ultimi 30 giorni), **navi con score più alto** (top 8 cliccabili); navi attese (per keyword preset), ultimi eventi porto |
@@ -350,7 +356,7 @@ Ogni firma rilevata aggiunge punti pesati a un **subtotale anomalie**:
 |---|---|---|
 | **Blackout AIS (dark activity)** | Gap più lungo tra letture consecutive **iniziato mentre la nave era in moto** (SOG ≥ `SOG_FERMA`). Le navi in porto trasmettono di rado → contano solo i silenzi in navigazione. ≥ 6h → max; 2–6h → parziale | 25 |
 | **Spoofing / cinematica anomala** | Velocità implicita tra due posizioni consecutive (distanza haversine / Δt, con Δt ≤ 1h, distanza > 500 m). > 80 kn = salto fisicamente impossibile; > 50 kn = anomalo | 20 |
-| **Aumento pescaggio (carico)** | Massimo incremento positivo del `draught` dichiarato tra eventi porto consecutivi. AISStream decodifica già il pescaggio, quindi il valore è memorizzato e confrontato in **metri** (soglia `DRAUGHT_MIN_DELTA` 0.5 m, `DRAUGHT_FACTOR` 12 pt/m). Indica materiale pesante imbarcato | 20 |
+| **Aumento pescaggio (carico)** | Massimo incremento positivo del `draught` dichiarato tra eventi porto consecutivi. Open Waters AIS decodifica già il pescaggio, quindi il valore è memorizzato e confrontato in **metri** (soglia `DRAUGHT_MIN_DELTA` 0.5 m, `DRAUGHT_FACTOR` 12 pt/m). Indica materiale pesante imbarcato | 20 |
 | **Loitering / sosta anomala** | Posizioni ferme (SOG < `SOG_FERMA`), **non** ormeggiate/all'ancora (stato ≠ 1/5), a > 10 km dal centro **dell'area in cui cade la posizione** → possibile trasbordo ship-to-ship in mare aperto. La distanza è calcolata rispetto al centro dell'area di appartenenza (via `areaForPoint`), **non** rispetto al singolo bbox attivo: l'app è multi-area e segue navi worldwide, quindi le posizioni fuori da ogni area monitorata sono ignorate (non c'è contesto di porto per definirle "al largo"). Il **peso massimo** richiede sia abbastanza posizioni ferme al largo (`RISK_LOITERING_MIN_POSITIONS`) **sia** che coprano un intervallo di tempo reale (`RISK_LOITERING_MIN_SPAN_MIN`, default 20 min): così una raffica di letture AIS ad alta frequenza (3 posizioni in 30 s) non fa scattare il massimo, ma degrada al parziale | 15 |
 | **Rendezvous nave-nave** | Rilevamento **locale** (dal nostro feed AIS, vedi [sezione dedicata](#-rilevamento-rendezvous-nave-nave)): un rendezvous confermato — due navi distinte vicine, lente e al largo per ≥ `PROXIMITY_MIN_MINUTES` — aggiunge punti a **entrambe** le navi per i rendezvous nella finestra recente (`RISK_PROXIMITY_WINDOW_DAYS`, default 7 gg). Firma di trasbordo, indipendente da GFW. Conta le navi-partner distinte; 0 disattiva il fattore | 18 |
 | **Instabilità destinazione** | Numero di destinazioni dichiarate distinte (campo corrente + eventi). Più cambi = più punti. Ogni destinazione è prima **canonicalizzata** (`destinationLabel`, che risolve forme UN/LOCODE e porti noti) così varianti dello stesso porto ("ITGOA"/"IT GOA"/"GENOVA"/"GENOA") contano come **una sola**, non come cambi distinti | 10 |
@@ -553,9 +559,9 @@ Integrazione **OpenSeaMap** (dati gratuiti CC-BY-SA, **nessuna API key**), attiv
 
 > **Nessun database, nessuna migrazione**: i toggle vivono in `local.properties` (`SHOW_OPENSEAMAP`, `SHOW_OPENSEAMAP_MARKERS`, `OPENSEAMAP_HIDDEN`) e i dati Overpass sono recuperati live, mai salvati. La `depth-api3` di OpenSeaMap **non** è usata (richiederebbe un backend Django+PostGIS self-hosted). **Copertura**: nei porti commerciali i tag `berth`/`mooring` sono spesso assenti — per questo la query Overpass copre anche porti/bacini/ancoraggi/marine, e il livello a tile resta la fonte visiva principale.
 
-## 🌐 Mappa delle zone coperte (copertura AISStream)
+## 🌐 Mappa delle zone coperte (copertura AIS)
 
-Una sottoscrizione AISStream sul **mondo intero** aggrega i messaggi di posizione in una **griglia lat/lon** (conteggio per cella) per visualizzare dove la copertura AIS è densa e dove ci sono buchi. Si apre dalla sidebar (**🌐**): una mappa **Leaflet mondiale** con le celle colorate per densità su **scala logaritmica** (blu → rosso), disegnate con il **renderer canvas** per reggere il numero di celle.
+Una sottoscrizione Open Waters AIS sul **mondo intero** aggrega i messaggi di posizione in una **griglia lat/lon** (conteggio per cella) per visualizzare dove la copertura AIS è densa e dove ci sono buchi. Si apre dalla sidebar (**🌐**): una mappa **Leaflet mondiale** con le celle colorate per densità su **scala logaritmica** (blu → rosso), disegnate con il **renderer canvas** per reggere il numero di celle.
 
 Si salva **solo** il conteggio messaggi per cella e l'ultimo avvistamento (`msg_count`, `last_seen`): **nessun nome nave, nessuna posizione** delle singole imbarcazioni.
 
@@ -567,13 +573,13 @@ Si salva **solo** il conteggio messaggi per cella e l'ultimo avvistamento (`msg_
 
 **Raccolta = task in background controllato dagli admin.** Premendo **Avvia**, il firehose mondiale gira in background finché un admin non preme **Ferma**, indipendentemente da chi ha la pagina aperta. Lo **stato desiderato** è persistito (chiave `heatmap_collecting` nella tabella `meta` del DB principale) e **riprende da solo al riavvio** del server. **Sicurezza**: uno sweep ogni 10 minuti **spegne** il firehose se nessun utente è stato attivo negli ultimi 10 minuti.
 
-**Pannello admin**: stato, banda attuale, scaricato (sessione), messaggi/s, messaggi sessione, connessione (uptime + riconnessioni), celle popolate, messaggi totali; pulsanti **Avvia/Ferma**, **Aggiorna mappa**, **Cancella dati**; un banner di avviso ricorda il consumo di banda e la necessità di un account separato.
+**Pannello admin**: stato, banda attuale, scaricato (sessione), messaggi/s, messaggi sessione, connessione (uptime + riconnessioni), celle popolate, messaggi totali; pulsanti **Avvia/Ferma**, **Aggiorna mappa**, **Cancella dati**; un banner di avviso ricorda che serve il piano World e il consumo di banda.
 
-> ℹ️ **Chiave dedicata, account separato.** La feature richiede `HEATMAP_AIS_API_KEY` in `local.properties`, da un **account AISStream SEPARATO**. Il limite di connessioni di AISStream è **per-account, non per-chiave**: una chiave sullo stesso account di `AIS_API_KEY` viene **rifiutata** (la WebSocket si apre e si chiude subito con codice `1006`, senza alcun frame di errore) e priverebbe gli stream delle aree del loro slot di connessione. Senza la chiave la funzione è **inerte**. Il valore va indicato "nudo": il parser **non** rimuove i commenti `//` inline sulla riga del valore.
+> ⚠️ **Raccolta disattivata di default** (`HEATMAP_ENABLED=false`). La sottoscrizione sul mondo intero supera il limite del token personale di Open Waters e verrebbe rifiutata: serve il [piano World](https://openwaters.io/ais/pricing/), poi `HEATMAP_ENABLED=true` e riavvio. Con la raccolta spenta la mappa resta consultabile, ma mostra i dati già raccolti: quelli precedenti alla migrazione descrivono la copertura di AISStream, non quella di Open Waters.
 
 **Banda misurata**: ~100–300 msg/s ≈ **~200–400 MB/ora**.
 
-**Hardening riconnessione**: backoff esponenziale (`5s × 2^tentativi`, max 5 min) sulle sessioni che si chiudono **senza aver ricevuto messaggi**; dopo **3 fallimenti consecutivi** viene mostrata una diagnosi (limite per-account / chiave non valida).
+**Hardening riconnessione**: backoff esponenziale (`5s × 2^tentativi`, max 5 min) sulle sessioni che si chiudono **senza aver ricevuto messaggi**; dopo **3 fallimenti consecutivi** viene mostrata una diagnosi (token non valido / piano insufficiente).
 
 > ℹ️ **Database separato.** I dati vivono in `data/db/heatmap_data.db` (modulo `src/heatmap-db.js`), **non** nel DB principale né nelle `BACKUP_TABLES`. Sono **esportabili/importabili** per conto loro da **Impostazioni → Backup** (`/api/heatmap/export` / `import`, semantica **"sostituisci"**) e sono comunque inclusi nel **bundle completo** (formato **v3** `TPB3`: header + main DB + heatmap DB, entrambi length-prefixed, in streaming). I bundle **v1/v2** più vecchi si ripristinano lo stesso (senza la sezione heatmap).
 
@@ -581,7 +587,7 @@ Si salva **solo** il conteggio messaggi per cella e l'ultimo avvistamento (`msg_
 
 #### Filtro rumore: posizione (0,0) e celle "singleton"
 
-Analizzando un export reale sono emerse due forme distinte di rumore, entrambe **dati esterni** (AISStream/i suoi feeder), non un bug di parsing nostro (stessa estrazione `MetaData.latitude/longitude` di `ais-stream.js`/`ship-follow.js`):
+Analizzando un export reale sono emerse due forme distinte di rumore, entrambe **dati esterni** (il feed AIS/i suoi ricevitori), non un bug di parsing nostro (stessa estrazione `MetaData.latitude/longitude` di `ais-stream.js`/`ship-follow.js`):
 
 - **"Null Island" (0°,0°)** — sentinel classico di "GPS senza fix" che alcuni feeder emettono al posto del vero codice ITU-R M.1371 di posizione non disponibile (91°/181°, già respinto dal range-check `lat/lon` esistente). Passava perché 0 è un valore finito e in range. **Fix**: `heatmap-stream.js` scarta esplicitamente `lat===0 && lon===0` prima di bufferizzare la cella (stesso punto del range-check). Solo ingestion **futura**: celle (0,0) già accumulate nel DB restano finché non le si cancella a mano (`DELETE FROM heatmap_cells WHERE lat_idx=0 AND lon_idx=0` sul DB heatmap, oppure "Cancella dati" che però svuota tutto).
 - **Celle "singleton" isolate** (`msg_count = 1`, nessuna cella popolata nell'intorno) — firma tipica di un artefatto di posizionamento **satellitare AIS**: quando il ricevitore non riesce a risolvere bene la posizione da un rilevamento marginale, alcuni feed ripiegano sul sub-punto/ground-track del satellite (longitudine quasi costante durante un singolo passaggio orbitale, latitudine che spazia molto) invece di scartare il messaggio — diverso da un vero transito (che lascerebbe più messaggi per cella lungo un percorso diagonale). Impossibile distinguere in modo affidabile senza identità/rotta (che il DB heatmap **non salva di proposito**, vedi sopra), quindi niente euristica in ingestion: **filtro solo in lettura**, opt-out per l'utente.
@@ -651,7 +657,7 @@ Nella mappa delle **Navi seguite** una nave il cui stream AIS è andato silente 
 
 [`src/services/fallback-mode.js`](../../src/services/fallback-mode.js) **non è più un interruttore globale**. Ogni area monitorata è indipendentemente "in fallback silenzioso" in base a tre fatti sulla riga `areas` corrispondente: `fallback_enabled` (bool, default 1, admin-configurabile per-area dalla schermata **Aree** — master on/off), `last_ais_message_at` (timestamp, aggiornato da [`ais-stream.js`](../../src/services/ais-stream.js) ad ogni messaggio AIS reale attribuito a quell'area, throttlato a 1 scrittura/minuto per area in memoria — mai una scrittura per-messaggio, per non ripetere l'esatto bug di starvation dell'event loop già preso e risolto per il ricalcolo banchine, vedi sotto) e `fallback_forced` (bool, default 0, admin-configurabile per-area — vedi sotto). "L'area X è silenziosa ora" si **calcola al volo** ad ogni sweep — `fallback_enabled AND (fallback_forced OR last_ais_message_at IS NULL OR più vecchio di AREA_SILENT_THRESHOLD_MIN)` — mai persistito come stato: niente `enter()`/`exit()`, niente isteresi di uscita (non serve: è silenzioso e a basso rischio, si autocorregge al primo messaggio reale, a meno che non sia forzata).
 
-Questo è **volutamente scollegato** dal disservizio AIS globale descritto sopra ([`ais-uptime.js`](../../src/services/ais-uptime.js), invariato): quel rilevatore continua a **notificare soltanto** (Telegram/in-app "Disservizio AIS" a tutti gli utenti collegati, riferito all'intero servizio AISStream) — non attiva più nulla. Un'area può essere in fallback silenzioso per una copertura AISStream strutturalmente scarsa o assente (non un disservizio, un limite fisico della fonte per quella zona) senza che nessuno riceva una notifica: è il caso d'uso esplicito della feature.
+Questo è **volutamente scollegato** dal disservizio AIS globale descritto sopra ([`ais-uptime.js`](../../src/services/ais-uptime.js), invariato): quel rilevatore continua a **notificare soltanto** (Telegram/in-app "Disservizio AIS" a tutti gli utenti collegati, riferito all'intero servizio Open Waters AIS) — non attiva più nulla. Un'area può essere in fallback silenzioso per una copertura Open Waters AIS strutturalmente scarsa o assente (non un disservizio, un limite fisico della fonte per quella zona) senza che nessuno riceva una notifica: è il caso d'uso esplicito della feature.
 
 - **Navi seguite, gestite incondizionatamente** — `fallback-mode.js` copre lo scraping SF/MST di **tutte** le navi seguite stantie ad ogni sweep, indipendentemente da qualsiasi area (una nave seguita non appartiene a una singola area). [`ship-follow.js`](../../src/services/ship-follow.js) ha perso il proprio ramo di scraping (`refresh()`'s `reacquireStaleViaShipfinder`/`reacquireStaleViaMst` sono spariti) — mantiene solo la WS dedicata/subscription-per-nave/world-box, che è ri-acquisizione AIS gratuita, non scraping. Motivo dell'accorpamento: un solo budget anti-ban condiviso by design (vedi sotto) — se i due moduli scrapassero la stessa nave in parallelo, il tetto "condiviso" verrebbe di fatto raddoppiato.
 - **Navi d'area** — `db.getStaleAreaShips(freshMs, areaSilentCutoffIso)` fa JOIN `ships.last_area = areas.key`: solo le navi la cui area è correntemente silenziosa **e** abilitata entrano nel pool. Deliberatamente non riusa `ACTIVE_PREDICATE` (a differenza di `getActiveShips`): quel predicato è esattamente ciò che retrocede una nave da "attiva" a "passata" dopo `ACTIVE_WINDOW_HOURS`/`PORT_WINDOW_HOURS` di silenzio — usarlo anche qui creerebbe un catch-22 per un'interruzione più lunga di quella finestra (serve un fix scrapato per tornare "attiva", ma è esclusa dallo scraping perché non è più "attiva") che blocca per sempre il riposizionamento — bug reale osservato in produzione (AIS giù da giorni, scraping attivo, mappa vuota) e origine di questo intero redesign.
@@ -672,7 +678,7 @@ Questo è **volutamente scollegato** dal disservizio AIS globale descritto sopra
   - **Circuit breaker per sorgente** — `http.js` ora classifica gli errori HTTP (`classifyFailure`, con parsing di `Retry-After`); `fallback-mode.js` traccia i fallimenti 403/429 **su navi distinte** in una finestra scorrevole (`FALLBACK_CIRCUIT_TRIP_COUNT` su `FALLBACK_CIRCUIT_TRIP_WINDOW_MIN` minuti) e, superata la soglia, **sospende l'intera sorgente** per `FALLBACK_CIRCUIT_COOLDOWN_MIN` minuti — un salto rispetto alla cache negativa per-nave già esistente, che non aggrega mai i fallimenti a livello di sorgente. Stato **solo in-memory** (non in `meta`/DB): un riavvio che lo azzera è un compromesso accettabile rispetto alla complessità di persisterlo/scadenzarlo correttamente.
 - **Alert "sospetto ban"** — l'apertura/chiusura di un circuito genera un alert **solo per gli admin** (`db.getAdminUserIds()`): notifica in-app (tipo `suspected_ban`/`suspected_ban_cleared`, riusa la tabella `notifications` esistente) + Telegram (`telegram.broadcastAdminAlert`, toggle personale `telegramNotifySuspectedBan`) + banner in-app (estende il banner di disservizio AIS esistente con una riga visibile solo se `me.isAdmin`). Bypassa `notify-categories.js` come l'evento `outage`, essendo un evento di sistema non legato a una singola nave.
 - **Migrazione minima, backup verificato** — nessuna tabella nuova: tre colonne su `areas` (`fallback_enabled INTEGER DEFAULT 1`, `last_ais_message_at TEXT`, `fallback_forced INTEGER DEFAULT 0`, via il solito loop `ALTER TABLE ... ADD COLUMN` try/catch), e `areas` è già in `BACKUP_TABLES`. Verificato empiricamente (non solo per costruzione) che un backup pre-feature, privo di queste colonne, restora con `fallback_enabled=1`/`last_ais_message_at=NULL`/`fallback_forced=0` — esattamente i default sicuri, grazie a come `restoreFrom` copia per intersezione di colonne. Le vecchie righe `meta` `fallback_mode_active`/`fallback_mode_since` di un backup pre-feature restano orfane e innocue: nessun codice le legge più.
-- **`outage.since` da fonte esterna autorevole, non da rilevazione locale** — `probeOne()` legge anche `lastMessageReceived` dalla risposta del monitor di uptime (l'ultimo messaggio visto **dal monitor**, non da noi), usato come `since` quando disponibile — fallback su `meta` (`ais_outage_since`, persistito per sopravvivere ai riavvii) e infine su "adesso" se nessuno dei due è disponibile. Così un **primo deploy fatto giorni dentro un disservizio già in corso** mostra da subito le ore di down reali nel banner/nelle notifiche, invece di far ripartire il conto da zero a ogni deploy.
+- **`outage.since` da fonte esterna autorevole, non da rilevazione locale** — `probe()` legge anche `lastMessageReceived` dalla risposta del monitor di uptime (l'ultimo messaggio visto **dal monitor**, non da noi), usato come `since` quando disponibile — fallback su `meta` (`ais_outage_since`, persistito per sopravvivere ai riavvii) e infine su "adesso" se nessuno dei due è disponibile. Così un **primo deploy fatto giorni dentro un disservizio già in corso** mostra da subito le ore di down reali nel banner/nelle notifiche, invece di far ripartire il conto da zero a ogni deploy.
 - **Riavvio a metà disservizio: banner e verdetto senza attesa** — `outage.serviceDown`/`monitorState`/`monitorSource` sono rehydratati da `meta` all'avvio del modulo (oltre a `since`, già persistito), quindi il banner mostra subito l'ultimo stato noto invece di sparire finché `evaluate()` non lo ricalcola. Un riavvio azzera anche il **silenzio locale** dello stream (si riconnette da zero): senza correttivo, `evaluate()` avrebbe dovuto aspettare di nuovo `AIS_OUTAGE_SILENCE_MIN` minuti di silenzio prima anche solo di ricontattare il monitor, lasciando il banner vuoto/stale nel frattempo. `init()` chiama quindi `reconfirmOnBoot()` una tantum quando lo stato rehydratato dice "era giù": un probe immediato al monitor (rispetta comunque `MIN_PROBE_GAP_MS` per i check successivi) che conferma l'outage in corso (nessuna nuova notifica, non è una nuova rilevazione) o lo chiude subito se si era risolto durante il riavvio. `evaluate()` e `reconfirmOnBoot()` condividono la stessa logica di transizione (`applyDown`/`applyUp`) per non far divergere la catena di fallback di `since` tra i due punti di chiamata. Questa logica è **indipendente** dalla modalità fallback per-area (sopra): riguarda solo banner/notifiche del disservizio globale.
 
 #### Pulsanti overlay mappa: etichette nome, scia recente, soglia di affollamento
@@ -765,7 +771,7 @@ Il tab **Generale** del dettaglio nave mostra anche una tabella che riconcilia i
 
 ## 🤝 Rilevamento rendezvous nave-nave
 
-Un **rendezvous** in mare aperto — due navi distinte ferme l'una accanto all'altra al largo — è la firma classica del **trasbordo ship-to-ship** (transshipment). A differenza degli incontri segnalati da Global Fishing Watch (che arricchisce solo le navi interrogate), questo rilevamento è **locale e gratuito**: usa il nostro stesso feed AISstream, senza API esterne. Implementato in [`src/services/proximity.js`](../../src/services/proximity.js).
+Un **rendezvous** in mare aperto — due navi distinte ferme l'una accanto all'altra al largo — è la firma classica del **trasbordo ship-to-ship** (transshipment). A differenza degli incontri segnalati da Global Fishing Watch (che arricchisce solo le navi interrogate), questo rilevamento è **locale e gratuito**: usa il nostro stesso feed Open Waters AIS, senza API esterne. Implementato in [`src/services/proximity.js`](../../src/services/proximity.js).
 
 **Scansione.** Un job periodico ([`proximity.init`](../../src/services/proximity.js), avviato da `src/server.js`) gira ogni `PROXIMITY_SCAN_MIN` minuti (default 10; `0` disattiva). Per ogni area considera le navi con un fix recente (`PROXIMITY_FRESH_MIN`) e ne tiene solo le coppie che soddisfano **tutte** queste condizioni — deliberatamente conservative per ridurre i falsi positivi:
 
@@ -790,10 +796,10 @@ Nella scheda **Navi seguite** una barra di ricerca permette di cercare una nave 
 
 2. **Recupero** (`GET /api/ships/search/recover?mmsi=…` — **SSE**) — uno stream Server-Sent Events che apre la finestra dei risultati con un **loading** e la riempie **man mano** che ogni fonte risponde: eventi `identity` (DB locale + score di rischio se nota), `source` (VF/MT/GFW, con badge trovato/assente/errore), `screening` (sanzioni OpenSanctions/OFAC, banditi PSC, performance bandiera), `position` e `timeout`. Le scansioni delle fonti girano in parallelo e ognuna emette il suo evento appena pronta.
 
-**Recupero della posizione live.** Né VF né MT espongono coordinate: la posizione live arriva da **AISstream**. Lo stream `follow` condiviso ([`src/services/ship-follow.js`](../../src/services/ship-follow.js)) viene esteso con un **lookup transitorio**: l'MMSI cercato viene iniettato nella sottoscrizione con un **bounding box mondiale** `[[-90,-180],[90,180]]` + `FiltersShipMMSI`. Poiché AISstream applica il filtro MMSI **lato server**, il box mondiale costa solo i frame di quella nave — si recupera così la posizione di qualsiasi nave che stia trasmettendo, ovunque si trovi, senza sapere prima dov'è. Al primo fix la posizione compare su una mini-mappa e si abilita **🗺 Segui nave**. Se la nave è già stata vista localmente, l'ultima posizione nota viene mostrata subito (e il lookup la aggiorna con un frame live).
+**Recupero della posizione live.** Né VF né MT espongono coordinate: la posizione live arriva da **Open Waters AIS**. Lo stream `follow` condiviso ([`src/services/ship-follow.js`](../../src/services/ship-follow.js)) viene esteso con un **lookup transitorio**: l'MMSI cercato viene iniettato nella sottoscrizione con un **bounding box mondiale** `[[-90,-180],[90,180]]` + `FiltersShipMMSI`. Poiché Open Waters AIS applica il filtro MMSI **lato server**, il box mondiale costa solo i frame di quella nave — si recupera così la posizione di qualsiasi nave che stia trasmettendo, ovunque si trovi, senza sapere prima dov'è. Al primo fix la posizione compare su una mini-mappa e si abilita **🗺 Segui nave**. Se la nave è già stata vista localmente, l'ultima posizione nota viene mostrata subito (e il lookup la aggiorna con un frame live).
 
 - **Cancel = stop.** La finestra resta aperta durante il recupero; chiuderla (X, **Annulla**, click fuori, Esc) **chiude la connessione SSE**, e il `req.on('close')` lato server **rimuove il lookup** e ri-sottoscrive lo stream senza quel box mondiale. Nessuna sottoscrizione worldwide resta appesa.
-- **Timeout.** Senza fix entro `SEARCH_LOOKUP_TIMEOUT_SEC` (default 90 s) il lookup viene rimosso e la UI mostra "la nave non sta trasmettendo o è fuori copertura" con un pulsante **Riprova**.
+- **Timeout.** Senza fix entro `SEARCH_LOOKUP_TIMEOUT_SEC` (default 420 s) il lookup viene rimosso e la UI mostra "la nave non sta trasmettendo o è fuori copertura" con un pulsante **Riprova**.
 - **Segui.** Cliccando 🗺 si fa `PATCH /api/ships/:mmsi/follow`: poiché ora la nave ha una posizione, la normale macchina di follow la riprende con il box stretto da 0.5°.
 
 Lato client è tutto in [`public/js/search.js`](../../public/js/search.js) (modale dedicata `#search-modal`, `EventSource`, mini-mappa Leaflet).
@@ -804,21 +810,21 @@ Quando segui una nave di cui **non** abbiamo una posizione live recente (tipicam
 
 - Una nave è considerata "fresca" (nessuna ri-acquisizione) se la sua ultima posizione è più recente di `FOLLOW_FRESH_MIN` (default 60 min); altrimenti parte la ri-acquisizione.
 - Al **primo fix** la ri-acquisizione termina in silenzio e il follow prosegue normalmente (box stretto attorno alla posizione fresca).
-- Se entro `SEARCH_LOOKUP_TIMEOUT_SEC` (default 90 s) **non** arriva alcun segnale, il follow viene **annullato** (la nave torna tra le "passate") e l'utente riceve una **notifica in-app** `follow_lost` (+ Telegram se collegato). Il successo è silenzioso.
+- Se entro `SEARCH_LOOKUP_TIMEOUT_SEC` (default 420 s) **non** arriva alcun segnale, il follow viene **annullato** (la nave torna tra le "passate") e l'utente riceve una **notifica in-app** `follow_lost` (+ Telegram se collegato). Il successo è silenzioso.
 - Perché il follow ottimistico non venga annullato all'istante dallo sweep di auto-stop, ri-seguire **ripristina `follow_started_at`** e l'auto-stop richiede ora che *sia* la posizione *sia* l'inizio del follow siano più vecchi della soglia (finestra di grazia). Questo correggeva anche un bug per cui ri-seguire una nave "passata" la faceva rimbalzare subito indietro.
 
 **Nessuna connessione worldwide resta appesa**: ogni lookup worldwide (ricerca o ri-acquisizione) ha un **timer di teardown garantito** entro `SEARCH_LOOKUP_TIMEOUT_SEC` che lo rimuove anche se è già arrivato un fix o se il client resta aperto; il `refresh()` periodico (5 min) riconcilia comunque la sottoscrizione dalle sole navi seguite + lookup attivi, e quando non resta nulla la WebSocket viene chiusa.
 
 ### Ri-acquisizione continua delle navi seguite uscite dalla copertura
 
-Il box di follow stretto da 0.5° è **centrato sull'ultima posizione nota**: se una nave seguita resta in silenzio (buco di copertura AIS) e poi **ri-trasmette fuori da quel box** — perché nel frattempo si è spostata, o perché era proprio uscita dalla footprint dei ricevitori AISstream — i suoi frame non corrisponderebbero più ad alcun box e il follow resterebbe "morto" fino all'auto-stop (`FOLLOW_STALE_HOURS`, default ~6 mesi). Per evitarlo, [`buildSubscription`](../../src/services/ship-follow.js) tiene **aperta una rete worldwide anche per le navi seguite stantie**, non solo per i lookup transitori di ricerca/ri-follow:
+Il box di follow stretto da 0.5° è **centrato sull'ultima posizione nota**: se una nave seguita resta in silenzio (buco di copertura AIS) e poi **ri-trasmette fuori da quel box** — perché nel frattempo si è spostata, o perché era proprio uscita dalla footprint dei ricevitori Open Waters AIS — i suoi frame non corrisponderebbero più ad alcun box e il follow resterebbe "morto" fino all'auto-stop (`FOLLOW_STALE_HOURS`, default ~6 mesi). Per evitarlo, [`buildSubscription`](../../src/services/ship-follow.js) tiene **aperta una rete worldwide anche per le navi seguite stantie**, non solo per i lookup transitori di ricerca/ri-follow:
 
 - Una nave seguita è considerata **stantia** quando la sua ultima posizione è più vecchia di `FOLLOW_FRESH_MIN` (60 min). Per queste si **abbandona il box stretto** (inutile, punta a una posizione vecchia) e si aggiunge il **box mondiale** `[[-90,-180],[90,180]]`; il loro MMSI è già nell'allow-list `FiltersShipMMSI`, quindi vengono ri-agganciate ovunque ri-trasmettano. Le navi **fresche** mantengono il box stretto da 0.5°.
-- Poiché AISstream applica il filtro MMSI **lato server**, il box mondiale costa **solo i frame di quelle navi** → overhead trascurabile, nessuna chiamata esterna (VF/MT non espongono coordinate gratis).
+- Poiché Open Waters AIS applica il filtro MMSI **lato server**, il box mondiale costa **solo i frame di quelle navi** → overhead trascurabile, nessuna chiamata esterna (VF/MT non espongono coordinate gratis).
 - Al **primo fix** la nave torna fresca e al `refresh()` successivo (5 min) rientra automaticamente nel box stretto attorno alla nuova posizione. Resta sul net worldwide e auto-recuperabile finché non supera `FOLLOW_STALE_HOURS` (default **~6 mesi**, `num('FOLLOW_STALE_HOURS', 4320)`) di silenzio totale: solo allora scatta l'auto-stop e finisce in "passate". Soglia deliberatamente lunga — abbatte solo i follow morti, non i buchi di copertura.
 - Il numero di navi attualmente in ri-acquisizione worldwide è esposto come `staleCount` in `getStatus`/`getHealth` e annotato nei log `subscribe`/`heartbeat` dello stream follow.
 
-> ⚠️ **Limite intrinseco.** Se una nave è davvero **fuori dalla copertura dei ricevitori AISstream** (mare aperto senza copertura satellitare nel piano in uso), nessun box la recupera: AISstream non riceve i suoi frame, punti dove punti. Questa ri-acquisizione risolve il caso "buco temporaneo / nave migrata fuori dal box stretto", non l'assenza totale di copertura. Recuperare la posizione da fonti terze (VesselFinder/MarineTraffic) richiederebbe le loro **API a pagamento** — gli endpoint gratuiti restituiscono timestamp/rotta/velocità/destinazione ma **mai le coordinate**.
+> ⚠️ **Limite intrinseco.** Se una nave è davvero **fuori dalla copertura dei ricevitori Open Waters AIS** (mare aperto senza copertura satellitare nel piano in uso), nessun box la recupera: Open Waters AIS non riceve i suoi frame, punti dove punti. Questa ri-acquisizione risolve il caso "buco temporaneo / nave migrata fuori dal box stretto", non l'assenza totale di copertura. Recuperare la posizione da fonti terze (VesselFinder/MarineTraffic) richiederebbe le loro **API a pagamento** — gli endpoint gratuiti restituiscono timestamp/rotta/velocità/destinazione ma **mai le coordinate**.
 
 ## 🔀 Ricerca navi per aree di transito
 
@@ -927,7 +933,7 @@ node --version   # deve essere v22+
 git clone <repo> tracker-porti   # oppure copia la cartella
 cd tracker-porti
 npm install
-cp local.properties.example local.properties   # poi inserisci la tua AIS_API_KEY
+cp local.properties.example local.properties   # poi inserisci il tuo OPEN_WATERS_API_KEY
 npm start
 
 # App disponibile su http://localhost:3000
@@ -985,7 +991,7 @@ Il server crea automaticamente un backup "bundle" completo (database + aree + im
 
 I backup automatici si trovano in `data/backups/tracker-porti-autobackup-<timestamp>.tpbk`; i manuali in `tracker-porti-manualbackup-<timestamp>.tpbk`. Il `.tpbk` è un contenitore binario in streaming — intestazione + aree/impostazioni (JSON) + database SQLite grezzo — che evita di tenere l'intero DB in memoria durante salvataggio e ripristino (i vecchi backup `.json`, con il DB in base64, restano comunque ripristinabili: il formato viene rilevato automaticamente).
 
-> ℹ️ **Database copertura nel bundle.** Dal **formato v3** (`TPB3`) il bundle incorpora anche il **database separato della Mappa delle zone coperte** (`data/db/heatmap_data.db`, vedi [sezione dedicata](#-mappa-delle-zone-coperte-copertura-aisstream)) oltre al DB principale. Nella stessa tab è disponibile un **Esporta/Importa dati copertura** dedicato per gestire solo quel DB (semantica "sostituisci"). I bundle **v1/v2** più vecchi si ripristinano lo stesso, senza la sezione copertura. L'**auto-ripristino dopo un deploy** (vedi sotto) reidrata anch'esso il DB heatmap.
+> ℹ️ **Database copertura nel bundle.** Dal **formato v3** (`TPB3`) il bundle incorpora anche il **database separato della Mappa delle zone coperte** (`data/db/heatmap_data.db`, vedi [sezione dedicata](#-mappa-delle-zone-coperte-copertura-ais)) oltre al DB principale. Nella stessa tab è disponibile un **Esporta/Importa dati copertura** dedicato per gestire solo quel DB (semantica "sostituisci"). I bundle **v1/v2** più vecchi si ripristinano lo stesso, senza la sezione copertura. L'**auto-ripristino dopo un deploy** (vedi sotto) reidrata anch'esso il DB heatmap.
 
 #### Auto-ripristino dopo un deploy
 
@@ -1067,11 +1073,11 @@ La visibilità delle navi è **geografica**: un utente vede i dati AIS la cui po
 
 Sono invece **condivise/globali** (gestite dagli amministratori, **non** per-utente):
 
-- la **API key AISstream** e le altre API key/token;
+- la **API key Open Waters AIS** e le altre API key/token;
 - le **fonti di arricchimento** (VesselFinder, MarineTraffic, sanzioni OFAC/UE/UK/ONU, Port State Control, Global Fishing Watch, Equasis);
 - la **configurazione dello score di rischio** (pesi del carico, esclusione petroliere, controlli spoofing/dark-activity).
 
-C'è **un solo set di connessioni AISstream** a livello di sistema (una WebSocket per ogni bounding box distinta delle aree, più uno stream "follow" condiviso — che ospita anche i [lookup transitori della ricerca nave](#-cerca-e-segui-una-nave) con box mondiale + filtro MMSI) e lo **score di rischio è un unico valore condiviso** per nave.
+C'è **un solo set di connessioni Open Waters AIS** a livello di sistema (una WebSocket per tutte le aree, più uno stream "follow" condiviso — che ospita anche i [lookup transitori della ricerca nave](#-cerca-e-segui-una-nave) con box mondiale + filtro MMSI) e lo **score di rischio è un unico valore condiviso** per nave.
 
 ### 👥 Gruppi di utenti
 
@@ -1157,7 +1163,7 @@ mkdir -p /opt/tracker-porti
 scp -r /Users/marco/projects/tracker-porti/{package.json,package-lock.json,src,public} user@server:/opt/tracker-porti/
 
 # Crea local.properties sul server (NON copiare quello locale se contiene chiavi diverse)
-# Deve contenere almeno AIS_API_KEY — vedi sezione "Configurazione"
+# Deve contenere almeno OPEN_WATERS_API_KEY — vedi sezione "Configurazione"
 
 ssh user@server
 cd /opt/tracker-porti
@@ -1274,7 +1280,7 @@ pm2 save
 | `src/server.js` / `src/app.js`| Entry point + factory dell'app Express                            |
 | `src/config.js`               | Config (local.properties/env), preset bbox, costanti, stato runtime; aggiunta/rimozione aree a runtime (`addArea`/`removeArea`, persistite in `bounding-boxes.json`); esporta `areaForPoint(lat, lon)` per risolvere una coordinata al preset più specifico |
 | `src/db.js`                   | Wrapper SQLite: schema `readings`/`ships`/`port_events`/`api_log`/`ship_scrape_cache`/`ship_scrape_failures`/`notifications`/`risk_history`/`moorings`/`berths`, insert/upsert, query, predicato attive |
-| `src/services/ais-stream.js`  | Client WebSocket AISStream multi-area (`Map<areaKey, state>`) + riconnessione + eventi porto + notifiche di rientro e cambio area |
+| `src/services/ais-stream.js`  | Client WebSocket Open Waters AIS multi-area (`Map<areaKey, state>`) + riconnessione + eventi porto + notifiche di rientro e cambio area |
 | `src/services/berths.js`      | Rilevamento attracchi + clustering DBSCAN + caratterizzazione banchine (convex hull, point-in-polygon, backfill/ricalcolo) + notifiche di nuova banchina e caratterizzazione |
 | `src/services/ship-categories.js` | Mappa codice tipo nave AIS → categoria larga (cargo/tanker/passeggeri/…) + flag hazmat, usata per caratterizzare le banchine |
 | `src/services/scrapers/`      | Scraping VesselFinder (https), MarineTraffic (node-libcurl) ed Equasis (node-libcurl, login, on-demand) |
@@ -1340,7 +1346,7 @@ Tabella ausiliaria **`ship_scrape_failures`** — negative cache dei lookup VF/M
 
 | Metodo | Path | Descrizione |
 |---|---|---|
-| POST | `/api/stream/start` | Avvia connessione WebSocket a AISStream per l'area specificata — body `{area}` obbligatorio |
+| POST | `/api/stream/start` | Avvia connessione WebSocket a Open Waters AIS per l'area specificata — body `{area}` obbligatorio |
 | POST | `/api/stream/stop` | Chiude la connessione per l'area specificata — body `{area}` obbligatorio |
 | GET | `/api/stream/status` | `{streams: {areaKey: {active, totalReceived}}, dbCount}` — stato di tutti gli stream attivi |
 | GET | `/api/stream/health` | Statistiche connessione (uptime, msg/min, errori) per l'area specificata (`?area=`) |
@@ -1352,7 +1358,7 @@ Tabella ausiliaria **`ship_scrape_failures`** — negative cache dei lookup VF/M
 | GET | `/api/replay` | Posizioni storiche di tutte le navi in un'area per il replay (`?area=KEY&window=1h\|6h\|24h\|all` o `&from=ISO&to=ISO`), raggruppate per nave + intervallo disponibile. Con `&scraped=1` include anche le posizioni SF/MST (integrazioni abilitate); risposta con `extraAvailable` |
 | GET | `/api/transits` | Navi che hanno fatto scalo in **due** aree monitorate dall'utente e tragitti fra le due (`?a=KEY&b=KEY&period=all\|12m\|6m\|3m\|30d&includeNoLeg=0\|1`). 400 aree mancanti/uguali, 403 se non le monitora entrambe; risposta con `gate` (soglie usate) e `truncated` |
 | GET | `/api/ships/search/candidates` | Cerca navi per nome/MMSI/IMO (`?q=`) su flotta locale + MarineTraffic → `{candidates, mt}` |
-| GET | `/api/ships/search/recover` | **SSE**: recupera identità (VF/MT/GFW) + screening + posizione live via lookup AISstream (`?mmsi=` o `?mtShipId=`). Chiudere lo stream annulla il lookup |
+| GET | `/api/ships/search/recover` | **SSE**: recupera identità (VF/MT/GFW) + screening + posizione live via lookup Open Waters AIS (`?mmsi=` o `?mtShipId=`). Chiudere lo stream annulla il lookup |
 | GET | `/api/ships/:mmsi/vfdata` | Dati scaricati da VesselFinder (con cache) |
 | GET | `/api/ships/:mmsi/mtdata` | Dati scaricati da MarineTraffic (con cache); risolve e salva `mt_ship_id` |
 | GET | `/api/ships/:mmsi/equasis` | Dati Equasis (proprietà/gestione) dalla cache; scrapa solo con `?fetch=1` (pulsante dettaglio). Mai automatico, nessuna scadenza |
@@ -1407,7 +1413,7 @@ Tabella ausiliaria **`ship_scrape_failures`** — negative cache dei lookup VF/M
 
 - **Area vuota**: un porto può non avere navi AIS nelle ore notturne o nei periodi di bassa attività. L'app funziona correttamente — la lista "presenti" è semplicemente vuota. I dati restano nella tab "passate" e nel DB.
 - **Riconnessione automatica**: se il WebSocket di un'area si chiude inaspettatamente mentre il suo stream è attivo, il backend tenta la riconnessione dopo 5 secondi (per area indipendentemente).
-- **Rilevamento disservizio AIS**: quando uno stream attivo non riceve messaggi nave per `AIS_OUTAGE_SILENCE_MIN` minuti (default 10), il backend interroga un **monitor di uptime indipendente** ([AISStream-Uptime](https://github.com/buttermilkgreen/AISStream-Uptime)) che mantiene una propria connessione a `stream.aisstream.io`. Modalità **ibrida**: viene contattata per prima un'eventuale istanza **self-hosted** (`AIS_UPTIME_SELFHOST_URL`) e, solo se irraggiungibile, l'istanza **pubblica** di ripiego (`AIS_UPTIME_URL`, default `https://aisuptime.buttermilkgreen.fyi`) — che indica anche se il disservizio è globale. Solo se il monitor che risponde riporta il servizio non attivo (stato ≠ *Up*) viene mostrato un **banner di disservizio** non invasivo nelle pagine di monitoraggio. Così un'area genuinamente silenziosa non genera mai un falso allarme. Si disabilita con `AIS_OUTAGE_CHECK=false`. Vedi la sezione **Crediti / Fonti terze** in fondo.
+- **Rilevamento disservizio AIS**: quando uno stream attivo non riceve messaggi nave per `AIS_OUTAGE_SILENCE_MIN` minuti (default 10), il backend legge lo **stato pubblico di Open Waters** (`/v1/stats`). Il servizio è considerato giù se nessuna fonte riceve dati da più di quel tempo (*Down*), oppure se è ferma la sola AISHub (*AISHub down*), da cui arriva gran parte delle posizioni fuori dai Paesi nordici. Solo in questi casi compare un **banner di disservizio** non invasivo nelle pagine di monitoraggio, così un'area genuinamente silenziosa non genera un falso allarme. Si disabilita con `AIS_OUTAGE_CHECK=false`.
   Il meccanismo silenzio + cross-check esterno sopra descritto ha un punto cieco: se lo stream non riesce proprio a **tenere aperta una connessione** (si chiude ripetutamente pochi secondi dopo la connect, es. `503`/`socket hang up`/`1006`), `connectedAt` si resetta a ogni tentativo e il silenzio non si accumula mai abbastanza da far scattare il cross-check. Per questo, in aggiunta al meccanismo sopra, tutti e tre gli stream (**monitoraggio aree**, **navi seguite**, **mappa zone coperte**) tengono traccia diretta della propria salute di connessione: se restano bloccati senza mai riagganciarsi per `AIS_OUTAGE_SILENCE_MIN` minuti, oppure **si riconnettono ripetutamente** (3+ volte nella stessa finestra, "flapping") — anche se ogni tentativo dura solo pochi secondi — il banner compare comunque, indicando quale stream (`monitoring`/`follow`/`heatmap`) è in difficoltà. Nessun cross-check esterno necessario in questo caso: la disconnessione del nostro stesso socket non è ambigua, a differenza del silenzio di un'area che potrebbe semplicemente essere poco trafficata. Vedi `getConnTrouble()` in `ais-stream.js`/`ship-follow.js`/`heatmap-stream.js` e `stuckStreams()` in `ais-uptime.js`.
 - **Riavvio e dati**: il DB (`ais_data.db`, WAL) persiste tra i riavvii. Dopo un riavvio le navi che trasmettono di rado (ormeggiate) possono non comparire subito in "presenti" finché non ritrasmettono — vedi finestre 6h/24h.
 - **`node-libcurl`**: lo scraping MarineTraffic/Equasis usa `node-libcurl` per il bypass Cloudflare (libcurl integrata, nessun `curl` di sistema). Se il binario nativo non si installa, l'import MT/Equasis fallisce ma il resto dell'app funziona.
@@ -1415,6 +1421,6 @@ Tabella ausiliaria **`ship_scrape_failures`** — negative cache dei lookup VF/M
 
 ## 🙏 Crediti / Fonti terze
 
-Il rilevamento dei disservizi AIS si appoggia al progetto **[AISStream-Uptime](https://github.com/buttermilkgreen/AISStream-Uptime)** di [buttermilkgreen](https://github.com/buttermilkgreen) (licenza **MIT**) — un monitor di uptime per `stream.aisstream.io`. Non ne è stato incorporato alcun codice sorgente: l'app consuma soltanto la **API REST** (`GET /api/v1/status`) tramite un client scritto per questo progetto ([`src/services/ais-uptime.js`](../../src/services/ais-uptime.js)). Essendo MIT, il monitor può essere **ospitato in proprio**: indica l'URL della tua istanza in `AIS_UPTIME_SELFHOST_URL` (interrogata per prima) e l'[istanza pubblica](https://aisuptime.buttermilkgreen.fyi) resta solo come ripiego. Configurabile/disabilitabile via `AIS_UPTIME_SELFHOST_URL` / `AIS_UPTIME_URL` / `AIS_OUTAGE_CHECK`.
+I dati AIS provengono da **[Open Waters AIS](https://openwaters.io/ais/)**, che aggrega **[AISHub](https://www.aishub.net)**, ricevitori volontari ed enti costieri nordici. L'attribuzione è obbligatoria ed è mostrata su ogni mappa dell'app (`AIS_ATTR` in [`public/js/tiles.js`](../../public/js/tiles.js)). L'app usa l'endpoint `/v0/stream` per il flusso `/v1/vessels` per i dati statici e `/v1/stats` per lo stato. Open Waters chiede ai client un User-Agent con un contatto (`AIS_USER_AGENT=nome/versione (URL o email)`): dal **1° febbraio 2027** le richieste all'API HTTP senza contatto saranno rifiutate, quindi si fermerebbero dati statici e controllo dello stato, mentre lo stream non è soggetto al controllo.
 
-Altre fonti dati di terze parti usate dall'app, ciascuna con i propri termini: [AISStream.io](https://aisstream.io) (flusso AIS), [VesselFinder](https://www.vesselfinder.com) / [MarineTraffic](https://www.marinetraffic.com) (arricchimento nave), [Equasis](https://www.equasis.org) (proprietà/gestione), [Global Fishing Watch](https://globalfishingwatch.org) (eventi comportamentali, **gratuito solo per uso non commerciale**), [OpenSeaMap](https://www.openseamap.org) / [OpenStreetMap](https://www.openstreetmap.org) (livello nautico) e le liste sanzioni/PSC (OFAC, UE, UK OFSI, ONU, Paris/Tokyo MoU).
+Altre fonti dati di terze parti usate dall'app, ciascuna con i propri termini: [Open Waters AIS](https://openwaters.io/ais/) (flusso AIS), [VesselFinder](https://www.vesselfinder.com) / [MarineTraffic](https://www.marinetraffic.com) (arricchimento nave), [Equasis](https://www.equasis.org) (proprietà/gestione), [Global Fishing Watch](https://globalfishingwatch.org) (eventi comportamentali, **gratuito solo per uso non commerciale**), [OpenSeaMap](https://www.openseamap.org) / [OpenStreetMap](https://www.openstreetmap.org) (livello nautico) e le liste sanzioni/PSC (OFAC, UE, UK OFSI, ONU, Paris/Tokyo MoU).

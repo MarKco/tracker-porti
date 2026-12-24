@@ -1,10 +1,10 @@
 'use strict';
 
-// PER-KEY OPERATION TRACE — diagnostic for AISStream 429 "too many connections".
+// PER-KEY OPERATION TRACE — diagnostic for Open Waters 429 "too many connections".
 //
-// AISStream limits concurrent connections PER ACCOUNT (not strictly per key). A
+// Open Waters limits concurrent connections PER TOKEN (2 on a personal one). A
 // 429 on a key you believe is dedicated means *something* is holding/opening a
-// second slot on that account at the same moment: another of our three streams
+// extra slot on that token at the same moment: another of our three streams
 // (per-area monitoring / ship-follow / heatmap), a second server instance, or a
 // reconnect firing before the old socket was released.
 //

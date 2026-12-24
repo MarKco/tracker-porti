@@ -243,7 +243,7 @@ if (el.btnFollowDetail) {
     }
     updateDetailFollowStatus(S.detailShipData || { followed: newFollow, search_mode: 0 });
     // Re-follow of a ship with a stale position runs a background worldwide
-    // re-acquisition (up to ~90s). Tell the user it's underway and may revert.
+    // re-acquisition (up to ~7 min). Tell the user it's underway and may revert.
     if (newFollow && res && res.reacquiring) {
       showAlert(t('search.reacquiring'), t('search.reacquiringHint'));
     }
@@ -924,7 +924,7 @@ export async function loadDetail() {
   }
 }
 
-// Source dot + label for the readings table ("is this real AISStream data or
+// Source dot + label for the readings table ("is this real AIS data or
 // a ShipFinder/MyShipTracking backup fix?" — see CLAUDE.md "readings.source").
 function readingSourceHtml(source) {
   const src = source || 'ais';

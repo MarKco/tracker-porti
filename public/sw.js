@@ -16,7 +16,7 @@
  *
  * Bump CACHE to invalidate everything on the next visit.
  */
-const CACHE = 'tp-shell-v33';
+const CACHE = 'tp-shell-v34';
 const PRECACHE = [
   '/',
   '/index.html',

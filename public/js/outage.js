@@ -6,7 +6,7 @@
 // Settings/Aree. Three independent triggers, in priority order (only the
 // highest-priority active one is shown):
 //   - `serviceDown` — the area/monitoring stream is silent AND an external
-//     AISStream uptime monitor confirms a real outage.
+//     Open Waters' status endpoint confirms a real outage.
 //   - `fallbackMode` — at least one area is silently scraping ShipFinder/MST
 //     instead of AIS (services/fallback-mode.js).
 //   - `streamIssues` — the follow and/or heatmap stream has been stuck failing

@@ -1,4 +1,4 @@
-// "Navi seguite" section — ships actively followed via the dedicated AISstream
+// "Navi seguite" section — ships actively followed via the dedicated AIS
 // follow connection. Mirrors the Monitoraggi active/past lists (same filters,
 // sort, CSV export, map) but scoped to followed ships and without the Traffico
 // tab. Reuses the shared list helpers exported by ships.js.
