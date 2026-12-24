@@ -170,7 +170,7 @@ Il **banner di disservizio AIS** che compare a tutti gli utenti nelle pagine di 
 
 La modalità fallback **non è un interruttore unico per tutto il sito**: ogni area monitorata ha la propria, indipendente dalle altre. Quando un'area non riceve un segnale AIS reale da un po' (soglia configurabile, `AREA_SILENT_THRESHOLD_MIN` — vedi [Modifica dei file di configurazione](#modifica-dei-file-di-configurazione)) — o quando è stata **forzata** manualmente (sotto) — l'app **aggiunge** allo stesso feed AIS, che resta sempre ascoltato senza interruzioni, anche lo scraping per quell'area:
 
-- **riposiziona** le navi già note tramite scraping su **ShipFinder** e **MyShipTracking** (le due sole fonti esterne che forniscono coordinate);
+- **riposiziona** le navi già note tramite scraping su **ShipFinder** oppure, se ShipFinder è in pausa o non conosce la nave, su **MyShipTracking** (le due sole fonti esterne che forniscono coordinate);
 - **scopre** navi che l'AIS non ha mai visto affatto, interrogando gli arrivi/partenze del porto dell'area su MyShipTracking — funziona solo se l'area ha un porto riconosciuto e risolto (vedi [Scoperta porti](#scoperta-porti-per-area) sopra; l'icona ⚠ nella schermata Aree ti avvisa quando manca).
 
 Questo copre sia le interruzioni AIS temporanee sia le **zone con copertura AIS scarsa o assente in modo strutturale** (nessun ricevitore vicino): un'area del genere resta "in fallback" di continuo, silenziosamente, senza generare alcun allarme — è il funzionamento previsto, non un guasto.

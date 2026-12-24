@@ -26,7 +26,7 @@
 //
 // Anti-ban precautions (shared across BOTH of the above, and across every
 // area at once — one pool of ships, one budget, not one per area): a global
-// hourly request budget, oldest-first priority, per-ship source rotation,
+// hourly request budget, oldest-first priority, ShipFinder before MyShipTracking,
 // jittered pacing, and a per-source circuit breaker that pauses a source for a
 // cooldown once its 403/429s cluster (a likely-blocked signal, not one flaky
 // request).
@@ -57,7 +57,7 @@ const {
   BBOX_PRESETS,
 } = require('../config');
 
-const SOURCES = ['sf', 'mst'];
+const SOURCES = ['sf', 'mst']; // in order of preference, see pickSource
 const SOURCE_LABEL = { sf: 'ShipFinder', mst: 'MyShipTracking' };
 
 // How close a freshly-scraped position needs to be to a confirmed area port to
@@ -96,7 +96,6 @@ const circuit = { sf: { open: false, until: 0 }, mst: { open: false, until: 0 } 
 // only — losing it on restart just means the next sweep re-derives priority from
 // scratch (no ship is skipped forever).
 const lastScrapeAt = new Map(); // mmsi -> epoch ms of last fallback-mode scrape
-let cycleCount = 0;
 let requestTimestamps = []; // epoch ms of requests made in the trailing hour
 
 // Suspected-block count per source for the current process lifetime, surfaced
@@ -109,6 +108,15 @@ const tripCounters = { sf: 0, mst: 0 };
 // Also closed to us while source-breaker.js has it paused on the enrichment side.
 function isCircuitOpen(source) {
   return circuit[source].open || breaker.pausedUntil(source) > 0;
+}
+
+// Which source to ask for a position, or null. ShipFinder first, always: measured on
+// 40 ships (24/12/2026) it answered 39 times without a block, while MyShipTracking
+// refused over half the requests and, for ships AIS had lost, never had a more recent
+// position than ShipFinder.
+// MyShipTracking is the reserve, for when ShipFinder is paused or doesn't know the ship.
+function pickSource(mmsi) {
+  return SOURCES.find((source) => !isCircuitOpen(source) && !db.hasRecentScrapeFailure(mmsi, source, SCRAPE_NEG_CACHE_DAYS)) || null;
 }
 
 // Called at the top of every sweep so an expired cooldown is noticed even if no
@@ -351,13 +359,10 @@ async function runSweep() {
   if (!candidates.length) return;
   candidates.sort((a, b) => (lastScrapeAt.get(a.mmsi) || 0) - (lastScrapeAt.get(b.mmsi) || 0));
 
-  cycleCount++;
   for (const sh of candidates) {
     if (budgetLeft <= 0) break;
-    const preferred = (cycleCount + sh.mmsi) % 2 === 0 ? 'sf' : 'mst';
-    const alternate = preferred === 'sf' ? 'mst' : 'sf';
-    const source = !isCircuitOpen(preferred) ? preferred : (!isCircuitOpen(alternate) ? alternate : null);
-    if (!source) continue; // both sources currently tripped — skip this ship this sweep
+    const source = pickSource(sh.mmsi);
+    if (!source) continue; // nobody to ask about this ship right now
 
     await scrapeOne(source, sh);
     lastScrapeAt.set(sh.mmsi, Date.now());
@@ -445,4 +450,4 @@ function getRecentScrapeEvents() {
   return recentScrapeEvents.slice();
 }
 
-module.exports = { sweep, getEstimate, getStatus, getRecentScrapeEvents, isAnyAreaSilent, getAreaStatuses };
+module.exports = { sweep, pickSource, getEstimate, getStatus, getRecentScrapeEvents, isAnyAreaSilent, getAreaStatuses };

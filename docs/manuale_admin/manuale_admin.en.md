@@ -170,7 +170,7 @@ The **AIS outage banner** shown to all users on monitoring pages when an area go
 
 Fallback mode is **not a single switch for the whole site**: every monitored area has its own, independent of the others. When an area hasn't received a real AIS signal for a while (configurable threshold, `AREA_SILENT_THRESHOLD_MIN` — see [Editing configuration files](#editing-configuration-files)) — or when it's been manually **forced** (below) — the app **adds** scraping for that area on top of the same AIS feed, which keeps being listened to without interruption:
 
-- **relocates** already-known ships via scraping on **ShipFinder** and **MyShipTracking** (the only two external sources that provide coordinates);
+- **relocates** already-known ships via scraping on **ShipFinder** or, when ShipFinder is paused or doesn't know the ship, on **MyShipTracking** (the only two external sources that provide coordinates);
 - **discovers** ships AIS never saw at all, by querying the area's port arrivals/departures on MyShipTracking — this only works if the area has a recognized, resolved port (see [Port discovery](#port-discovery-per-area) above; the ⚠ icon on the Areas screen warns you when it's missing).
 
 This covers both temporary AIS outages and **zones with structurally poor or absent AIS coverage** (no nearby receiver): such an area stays "in fallback" continuously, silently, without raising any alarm — that's the intended behavior, not a malfunction.
