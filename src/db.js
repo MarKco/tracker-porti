@@ -3601,13 +3601,14 @@ function reconcileAreasByCoords(areaForPoint) {
   if (!areaForPoint) return 0;
   let moved = 0;
   const upR = db.prepare('UPDATE readings SET area = ? WHERE id = ?');
-  for (const r of db.prepare("SELECT id, latitude, longitude, area FROM readings WHERE area != ''").all()) {
+  // Iterated, not loaded whole: this table is by far the largest.
+  const misplaced = [];
+  for (const r of db.prepare("SELECT id, latitude, longitude, area FROM readings WHERE area != ''").iterate()) {
     const a = areaForPoint(r.latitude, r.longitude);
-    if (a && a !== r.area) {
-      upR.run(a, r.id);
-      moved++;
-    }
+    if (a && a !== r.area) misplaced.push([a, r.id]);
   }
+  runTransaction(() => { for (const m of misplaced) upR.run(...m); });
+  moved += misplaced.length;
   const upS = db.prepare('UPDATE ships SET last_area = ? WHERE mmsi = ?');
   for (const s of db.prepare("SELECT mmsi, last_latitude, last_longitude, last_area FROM ships WHERE last_area != ''").all()) {
     const a = areaForPoint(s.last_latitude, s.last_longitude);
