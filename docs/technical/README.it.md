@@ -1012,7 +1012,7 @@ Spenta finché non sono impostate le quattro variabili obbligatorie, da ambiente
 
 | Variabile | Valore |
 | --- | --- |
-| `BACKUP_S3_ENDPOINT` | Obbligatoria. Es. `https://s3.eu-central-003.backblazeb2.com` |
+| `BACKUP_S3_ENDPOINT` | Obbligatoria. Es. `https://s3.eu-central-003.backblazeb2.com` (`https://` può essere omesso) |
 | `BACKUP_S3_BUCKET` | Obbligatoria. Nome del bucket |
 | `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | Obbligatorie. Chiave e segreto |
 | `BACKUP_S3_REGION` | Regione, es. `eu-central-003`; per Cloudflare R2 `auto`. Default `us-east-1` |

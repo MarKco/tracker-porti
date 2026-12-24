@@ -168,7 +168,9 @@ const TELEGRAM_BOT_TOKEN_SOURCE = props.TELEGRAM_BOT_TOKEN
 // bucket, key and secret are all set. PREFIX separates installations sharing a bucket.
 const s3 = (k) => props[`BACKUP_S3_${k}`] || process.env[`BACKUP_S3_${k}`] || '';
 const BACKUP_S3 = {
-  endpoint: s3('ENDPOINT').replace(/\/+$/, ''), // e.g. https://s3.eu-central-003.backblazeb2.com
+  // e.g. https://s3.eu-central-003.backblazeb2.com. Backblaze shows it without the
+  // scheme: add it, or the bad URL would stop an empty-disk boot.
+  endpoint: s3('ENDPOINT').replace(/\/+$/, '').replace(/^(?!https?:\/\/)(?=.)/i, 'https://'),
   region: s3('REGION') || 'us-east-1',
   bucket: s3('BUCKET'),
   key: s3('KEY'),

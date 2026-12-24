@@ -949,7 +949,7 @@ Off until the four required variables are set, from the environment or in `local
 
 | Variable | Value |
 | --- | --- |
-| `BACKUP_S3_ENDPOINT` | Required. E.g. `https://s3.eu-central-003.backblazeb2.com` |
+| `BACKUP_S3_ENDPOINT` | Required. E.g. `https://s3.eu-central-003.backblazeb2.com` (`https://` may be omitted) |
 | `BACKUP_S3_BUCKET` | Required. Bucket name |
 | `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | Required. Key and secret |
 | `BACKUP_S3_REGION` | Region, e.g. `eu-central-003`; `auto` for Cloudflare R2. Default `us-east-1` |
