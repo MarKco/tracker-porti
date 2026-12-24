@@ -457,4 +457,5 @@ module.exports = {
   getCells: () => heatmapDb.getCells(),
   getCellsAgg: (opts) => heatmapDb.getCellsAgg(opts),
   reset,
+  flush,
 };

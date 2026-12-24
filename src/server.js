@@ -29,7 +29,8 @@ const berths = require('./services/berths');
 const proximity = require('./services/proximity');
 const portDiscovery = require('./services/port-discovery');
 const appLog = require('./services/app-log');
-const { startAutoBackup, restoreDbFromLatestBackup } = require('./routes/export');
+const lifecycle = require('./lib/lifecycle');
+const { startAutoBackup, autoBackup, listSavedBackups, restoreDbFromLatestBackup } = require('./routes/export');
 const { PORT, API_KEY, API_KEY_SOURCE, state, areaForPoint, bboxSignature, BERTH, AUTO_RESTORE_ON_DEPLOY, HEATMAP,
   DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, syncAreasWithDb } = require('./config');
 
@@ -43,10 +44,58 @@ process.on('unhandledRejection', (reason) => {
   try { appLog.error('PROCESS', `Unhandled rejection: ${(reason && reason.stack) || reason}`); }
   catch { console.error('[PROCESS] Unhandled rejection:', reason); }
 });
+let booted = false;
 process.on('uncaughtException', (err) => {
   try { appLog.error('PROCESS', `Uncaught exception: ${(err && err.stack) || err}`); }
   catch { console.error('[PROCESS] Uncaught exception:', err); }
+  // Before the boot sequence completes there is nothing worth keeping alive: a
+  // half-started process looks healthy to the host but restores/collects nothing.
+  if (!booted) {
+    lifecycle.record('boot_failed', { error: String((err && err.message) || err) });
+    process.exit(1);
+  }
 });
+
+// What this run found on disk, BEFORE touching anything (see lib/lifecycle.js).
+// A previous run with no closing 'shutdown' was killed: OOM, crash, or a host that
+// didn't grant the SIGTERM grace period.
+const previousEvents = lifecycle.read();
+const bootStats = db.contentStats();
+{
+  const last = previousEvents[previousEvents.length - 1];
+  const saved = listSavedBackups();
+  lifecycle.record('boot', {
+    dbFileExisted, stats: bootStats,
+    backups: saved.length, newestBackup: saved[0] ? saved[0].filename : null,
+    previousEnd: !last ? 'nessuna traccia' : last.event === 'shutdown' ? 'regolare' : `interrotto dopo "${last.event}" del ${last.ts} (rss ${last.rssMB} MB)`,
+  });
+  if (!last && !saved.length && !dbFileExisted) {
+    console.warn('[LIFECYCLE] Nessuna traccia di esecuzioni precedenti in data/: prima installazione, oppure filesystem NON persistente (in quel caso ogni riavvio azzera database e backup).');
+  }
+}
+
+// Clean stop: a deploy or a platform restart sends SIGTERM. Take a last backup (the
+// deploy may wipe the database file but keep data/backups), release the AIS
+// connections — the token allows two, the next instance needs them — and close.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  try { stream.shutdown(); shipFollow.stop(); heatmapStream.flush(); } catch { /* best-effort */ }
+  let backup = null;
+  // `npm run dev` restarts on every save: not an occasion for a backup.
+  if (booted && !process.env.WATCH_REPORT_DEPENDENCIES) {
+    try { backup = autoBackup({ skipIfRecent: true }); }
+    catch (e) { appLog.error('BACKUP', appLog.t('backup.auto_failed', { error: e.message })); }
+  }
+  lifecycle.record('shutdown', { signal, stats: db.contentStats(), backup: backup ? backup.filename : null });
+  setTimeout(() => {
+    try { db.close(); } catch { /* the WAL is replayed at next open */ }
+    process.exit(0);
+  }, 500); // let the close frames go out
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 // Always ensure the built-in administrator exists (idempotent), and clear out
 // any expired sessions left behind. Runs before listen so the very first request
@@ -65,7 +114,7 @@ console.log(
     : '[AIS] Nessuna area configurata al primo avvio'
 );
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Tracking porti running at http://localhost:${PORT}`);
   appLog.info('SERVER', appLog.t('server.started', { url: `http://localhost:${PORT}` }), { preset: state.preset, area: state.bboxName });
   const keyHint = `${API_KEY.slice(0, 4)}...${API_KEY.slice(-4)} (len:${API_KEY.length})`;
@@ -79,18 +128,28 @@ app.listen(PORT, () => {
 
   // Auto-restore after a deploy: the .db file was absent at startup (just
   // re-created empty), so pull the most recent auto-backup back in. Runs before
-  // the area reconcile below so the restored rows get re-tagged. Skipped when
-  // the file already existed (an empty DB from "Clear data" is left untouched).
-  if (!dbFileExisted && AUTO_RESTORE_ON_DEPLOY) {
+  // the area reconcile below so the restored rows get re-tagged.
+  //
+  // The file existing is NOT proof there is nothing to restore: a run killed after
+  // creating it but before the restore committed (OOM, health check, port still
+  // busy) leaves an empty one behind, and the next run used to accept it as the
+  // real database. `restore_checked` marks that a run got past this point, so an
+  // empty database without it is an interrupted restore.
+  const restoreInterrupted = dbFileExisted && db.isEmptyContent(bootStats) && !db.getMeta('restore_checked');
+  let restoreFailed = false;
+  if ((!dbFileExisted || restoreInterrupted) && AUTO_RESTORE_ON_DEPLOY) {
     try {
       const r = restoreDbFromLatestBackup();
       if (r) {
         const total = Object.values(r.counts || {}).reduce((a, b) => a + b, 0);
+        lifecycle.record('auto_restore', { file: r.filename, interrupted: restoreInterrupted, stats: db.contentStats() });
         appLog.info('RESTORE', appLog.t('restore.deploy_restored', { filename: r.filename }), { righe: total });
       } else {
         appLog.info('RESTORE', appLog.t('restore.deploy_empty'));
       }
     } catch (e) {
+      restoreFailed = true; // leave the mark unset: the next boot tries again
+      lifecycle.record('auto_restore_failed', { error: e.message });
       appLog.error('RESTORE', appLog.t('restore.deploy_failed', { error: e.message }));
     }
     // A restore replaces the users table with the backup's. Re-seed so the
@@ -98,6 +157,9 @@ app.listen(PORT, () => {
     // that predates the users schema (where the copy is skipped entirely).
     db.seedDefaultAdmin({ username: DEFAULT_ADMIN_USERNAME, email: DEFAULT_ADMIN_EMAIL, password: DEFAULT_ADMIN_PASSWORD });
   }
+
+  if (!restoreFailed) db.setMeta('restore_checked', '1');
+  reportShrunkDatabase();
 
   // Areas are now DB-backed: seed the catalog from the bootstrap JSON on first
   // run, then load it back so the DB is authoritative (BBOX_PRESETS is rebuilt
@@ -206,6 +268,7 @@ app.listen(PORT, () => {
   const sweepOrphans = () => {
     try {
       const c = db.pruneOrphans();
+      if (c.skipped) appLog.error('DB', `Pulizia orfani annullata per sicurezza: ${c.skipped}. Verifica le aree configurate.`);
       if (c.total) appLog.info('DB', appLog.t('db.orphans_pruned', { total: c.total }), c);
     } catch (e) {
       appLog.error('DB', appLog.t('db.orphans_failed', { error: e.message }));
@@ -347,4 +410,22 @@ app.listen(PORT, () => {
   // Telegram bot: long-polls for /start link codes and sends per-user alerts.
   telegram.init();
   startAutoBackup();
+  booted = true;
 });
+// Without this the error lands in uncaughtException with the restore above never run.
+server.on('error', (e) => {
+  lifecycle.record('listen_failed', { port: PORT, error: e.message });
+  process.exit(1);
+});
+
+// Compare with what the previous run last saw. Users never vanish on their own and
+// port_events is never trimmed, so a big drop there means data was lost.
+function reportShrunkDatabase() {
+  const before = [...previousEvents].reverse().find((e) => e.stats && e.event !== 'boot' && !e.event.startsWith('restore'));
+  if (!before) return;
+  const now = db.contentStats();
+  if (now.users < before.stats.users / 2 || now.events < before.stats.events / 2) {
+    lifecycle.record('data_loss_suspected', { before: before.stats, beforeTs: before.ts, now });
+    appLog.error('DB', `Il database contiene molti meno dati dell'esecuzione precedente (${before.ts}): prima ${JSON.stringify(before.stats)}, ora ${JSON.stringify(now)}. Controlla data/lifecycle.log e i backup in data/backups.`);
+  }
+}

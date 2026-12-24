@@ -6,11 +6,13 @@ const { Readable } = require('stream');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
 const db = require('../db');
 const heatmapDb = require('../heatmap-db');
 const berths = require('../services/berths');
 const stream = require('../services/ais-stream');
 const appLog = require('../services/app-log');
+const lifecycle = require('../lib/lifecycle');
 const { state, areaForPoint, exportAreas, bboxSignature, BACKUP_INTERVAL_MIN, MAX_UPLOAD_MB, syncAreasWithDb,
   DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, SESSION_TTL_DAYS } = require('../config');
 const { flattenObject, csvEscape } = require('../lib/csv');
@@ -31,7 +33,11 @@ router.use(['/export', '/backup', '/backups', '/restore', '/bundle'], requireAdm
 
 const BUNDLE_FORMAT = 'tracker-porti-bundle';
 const BACKUP_DIR = path.join(__dirname, '..', '..', 'data', 'backups');
-const MAX_BACKUPS = 5;
+const MAX_BACKUPS = 5; // newest ones kept, per kind (auto / manual)
+const DAILY_BACKUP_DAYS = 7; // plus one automatic per day for this many days
+// Ceiling for the whole folder: on DigitalOcean App Platform a container that fills
+// its few GiB of disk is destroyed, database included.
+const BACKUPS_MAX_BYTES = 512 * 1024 * 1024;
 const BACKUP_INTERVAL_MS = BACKUP_INTERVAL_MIN * 60 * 1000;
 const UPLOAD_LIMIT_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
@@ -86,7 +92,7 @@ function copySliceRangeSync(srcPath, start, len, destPath) {
     while (left > 0) {
       const want = Math.min(buf.length, left);
       const n = fs.readSync(inFd, buf, 0, want, pos);
-      if (n <= 0) break;
+      if (n <= 0) throw new Error(`backup troncato: mancano ${left} byte`);
       fs.writeSync(outFd, buf, 0, n);
       pos += n;
       left -= n;
@@ -257,9 +263,35 @@ function listSavedBackups() {
   }
 }
 
+// Rotation. Keeping only the newest MAX_BACKUPS meant that after a data loss the
+// periodic backups of the emptied database evicted every good one within hours
+// (minutes, in a crash loop), before anyone could notice. So on top of those:
+//   - manual backups rotate on their own, automatic ones never evict them;
+//   - one automatic backup per day survives for DAILY_BACKUP_DAYS;
+//   - the newest backup at least half as big as the biggest one always survives,
+//     however old: if they suddenly shrink, the last full one stays.
 function pruneOldBackups() {
-  const files = listSavedBackups();
-  for (const f of files.slice(MAX_BACKUPS)) {
+  const files = listSavedBackups(); // newest first
+  const isManual = (f) => f.filename.startsWith('tracker-porti-manual');
+  const autos = files.filter((f) => !isManual(f));
+  const keep = new Set([...autos.slice(0, MAX_BACKUPS), ...files.filter(isManual).slice(0, MAX_BACKUPS)]);
+  const days = new Set();
+  const since = Date.now() - DAILY_BACKUP_DAYS * 24 * 60 * 60 * 1000;
+  for (const f of autos) {
+    const day = new Date(f.mtime).toISOString().slice(0, 10);
+    if (f.mtime >= since && !days.has(day)) { days.add(day); keep.add(f); }
+  }
+  const biggest = Math.max(0, ...files.map((f) => f.size));
+  const lastFull = files.find((f) => f.size >= biggest / 2);
+  if (lastFull) keep.add(lastFull);
+  let bytes = 0;
+  for (const f of files) {
+    // Over the ceiling the oldest go first, never the newest nor the last full one.
+    const essential = f === files[0] || f === lastFull;
+    if (keep.has(f) && (essential || bytes + f.size <= BACKUPS_MAX_BYTES)) {
+      bytes += f.size;
+      continue;
+    }
     try { fs.unlinkSync(path.join(BACKUP_DIR, f.filename)); } catch { /* ignore */ }
   }
 }
@@ -300,9 +332,62 @@ function createAndSaveBundle(label = 'auto') {
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const filename = `tracker-porti-${label}backup-${ts}.tpbk`;
   const filePath = path.join(BACKUP_DIR, filename);
-  writeBundle(filePath, label);
+  // Written aside and renamed only when complete: a crash or a full disk midway
+  // must not leave a truncated file that looks like the newest backup.
+  const partial = `${filePath}.partial`;
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  try {
+    writeBundle(partial, label);
+    fs.renameSync(partial, filePath);
+  } catch (e) {
+    fs.rmSync(partial, { force: true });
+    lifecycle.record('backup_failed', { label, error: e.message });
+    throw e;
+  }
   pruneOldBackups();
-  return { filename, mtime: fs.statSync(filePath).mtimeMs, size: fs.statSync(filePath).size };
+  const { mtimeMs, size } = fs.statSync(filePath);
+  lifecycle.record('backup', { file: filename, size, stats: db.contentStats() });
+  if (db.fileWasReplaced()) {
+    lifecycle.record('db_file_replaced', { path: db.DB_PATH });
+    appLog.error('DB', `Il file del database è stato cancellato o sostituito dall'esterno mentre l'app girava (${db.DB_PATH}): i dati attuali sono salvi solo nel backup ${filename}`);
+  }
+  return { filename, mtime: mtimeMs, size };
+}
+
+// Automatic backup (periodic, at boot, at shutdown). Skipped when there is nothing
+// to save, or — for the boot/shutdown ones — when the newest backup is only
+// minutes old, so a crash loop doesn't rotate the history away.
+const RECENT_BACKUP_MS = 10 * 60 * 1000;
+function autoBackup({ skipIfRecent = false } = {}) {
+  if (db.isEmptyContent(db.contentStats())) {
+    lifecycle.record('backup_skipped', { reason: 'database vuoto' });
+    return null;
+  }
+  const newest = listSavedBackups()[0];
+  if (skipIfRecent && newest && Date.now() - newest.mtime < RECENT_BACKUP_MS) return null;
+  return createAndSaveBundle('auto');
+}
+
+// Safety copy taken before a user-requested restore replaces everything. A restore
+// must not be blocked by a full disk, so a failure here is logged, not thrown.
+function backupBeforeRestore() {
+  try { autoBackup(); } catch (e) { appLog.error('BACKUP', appLog.t('backup.auto_failed', { error: e.message })); }
+}
+
+// Opens an extracted backup read-only and reports what it holds. Throws when it is
+// corrupt, so the caller can move on to an older one.
+function inspectDb(file) {
+  const src = new DatabaseSync(file, { readOnly: true });
+  try {
+    const check = src.prepare('PRAGMA quick_check(1)').get();
+    if (Object.values(check)[0] !== 'ok') throw new Error(`database danneggiato: ${Object.values(check)[0]}`);
+    const n = (t) => {
+      try { return src.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n; } catch { return 0; } // table absent in old backups
+    };
+    return { ships: n('ships'), readings: n('readings'), events: n('port_events'), users: n('users'), areas: n('areas') };
+  } finally {
+    src.close();
+  }
 }
 
 // Restore ONLY the database from the most recent saved backup. Used at startup
@@ -317,29 +402,51 @@ function createAndSaveBundle(label = 'auto') {
 // header), the older ones are otherwise-healthy backups that would never be
 // tried, and a deploy would come up with an empty database — silently losing
 // every user's history on the exact path meant to prevent that.
+//
+// An EMPTY backup is a valid file but restoring it is the same loss: it is skipped
+// in favour of an older one with data, and used only if there is nothing else.
 function restoreDbFromLatestBackup() {
   const backups = listSavedBackups();
   if (!backups.length) return null;
 
   const errors = [];
-  for (const { filename } of backups) {
-    const filePath = path.join(BACKUP_DIR, filename);
-    const tmp = path.join(os.tmpdir(), `tracker-porti-autorestore-${process.pid}.db`);
-    try {
-      const head = readBundleHead(filePath);
-      extractBundleDb(filePath, head, tmp); // v2: streamed slice; v1: base64 decode
-      const counts = db.restoreFrom(tmp);
-      // v3 bundles also carry the heatmap DB — restore it too (deploys wipe its file).
-      const heatmapCells = restoreBundleHeatmap(filePath, head);
-      return { filename, counts, heatmapCells };
-    } catch (e) {
-      errors.push(`${filename}: ${e.message}`);
-      appLog.error('RESTORE', `Backup non ripristinabile, provo il precedente: ${filename} — ${e.message}`);
-    } finally {
-      fs.unlink(tmp, () => {});
-    }
+  let empty = null;
+  // The last round retries the newest empty one, when no backup holds any data.
+  for (const { filename, evenIfEmpty } of [...backups, { evenIfEmpty: true }]) {
+    if (evenIfEmpty && !empty) break;
+    const name = filename || empty;
+    const r = tryRestore(name, evenIfEmpty, errors);
+    if (r === 'empty') empty = empty || name;
+    else if (r) return r;
   }
   throw new Error(`nessun backup ripristinabile tra ${backups.length}: ${errors.join(' | ')}`);
+}
+
+// Returns the restore result, 'empty' when skipped for holding no data, or null on
+// failure (recorded in `errors`).
+function tryRestore(filename, evenIfEmpty, errors) {
+  const filePath = path.join(BACKUP_DIR, filename);
+  const tmp = path.join(os.tmpdir(), `tracker-porti-autorestore-${process.pid}.db`);
+  try {
+    const head = readBundleHead(filePath);
+    extractBundleDb(filePath, head, tmp); // v2: streamed slice; v1: base64 decode
+    const stats = inspectDb(tmp);
+    if (db.isEmptyContent(stats) && !evenIfEmpty) {
+      lifecycle.record('restore_skipped_empty', { file: filename, stats });
+      return 'empty';
+    }
+    const counts = db.restoreFrom(tmp);
+    // v3 bundles also carry the heatmap DB — restore it too (deploys wipe its file).
+    const heatmapCells = restoreBundleHeatmap(filePath, head);
+    return { filename, counts, heatmapCells };
+  } catch (e) {
+    errors.push(`${filename}: ${e.message}`);
+    lifecycle.record('restore_failed', { file: filename, error: e.message });
+    appLog.error('RESTORE', `Backup non ripristinabile, provo il precedente: ${filename} — ${e.message}`);
+    return null;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 // After any DB restore the moorings/berths tables may be stale: an older backup
@@ -409,27 +516,21 @@ function reissueSession(req, res) {
 }
 
 function startAutoBackup() {
-  setTimeout(() => {
+  // Leftovers of a process killed mid-write (another instance may be writing now).
+  for (const f of fs.readdirSync(BACKUP_DIR).filter((n) => n.endsWith('.partial'))) {
+    const p = path.join(BACKUP_DIR, f);
+    try { if (Date.now() - fs.statSync(p).mtimeMs > 60 * 60 * 1000) fs.unlinkSync(p); } catch { /* ignore */ }
+  }
+  const run = (opts, okMsg, failMsg) => {
     try {
-      const r = createAndSaveBundle('auto');
-      console.log('[BACKUP] Auto-backup iniziale creato');
-      appLog.info('BACKUP', appLog.t('backup.auto_initial'), { file: r.filename, sizeKB: Math.round(r.size / 1024) });
+      const r = autoBackup(opts);
+      if (r) appLog.info('BACKUP', appLog.t(okMsg), { file: r.filename, sizeKB: Math.round(r.size / 1024) });
     } catch (e) {
-      console.error(`[BACKUP] Auto-backup iniziale fallito: ${e.message}`);
-      appLog.error('BACKUP', appLog.t('backup.auto_initial_failed', { error: e.message }));
+      appLog.error('BACKUP', appLog.t(failMsg, { error: e.message }));
     }
-  }, 30000);
-
-  setInterval(() => {
-    try {
-      const r = createAndSaveBundle('auto');
-      console.log('[BACKUP] Auto-backup creato');
-      appLog.info('BACKUP', appLog.t('backup.auto_created'), { file: r.filename, sizeKB: Math.round(r.size / 1024) });
-    } catch (e) {
-      console.error(`[BACKUP] Auto-backup fallito: ${e.message}`);
-      appLog.error('BACKUP', appLog.t('backup.auto_failed', { error: e.message }));
-    }
-  }, BACKUP_INTERVAL_MS);
+  };
+  setTimeout(() => run({ skipIfRecent: true }, 'backup.auto_initial', 'backup.auto_initial_failed'), 30000);
+  setInterval(() => run({}, 'backup.auto_created', 'backup.auto_failed'), BACKUP_INTERVAL_MS);
 }
 
 // Rows for one message type, oldest-batch-at-a-time (id DESC, same order as the
@@ -554,7 +655,9 @@ router.post('/restore', async (req, res) => {
   }
 
   try {
+    backupBeforeRestore();
     const counts = db.restoreFrom(tmp);
+    lifecycle.record('manual_restore', { from: 'upload .db', by: req.realUser.id, counts });
     // Righe importate da un DB pre-multi-area arrivano con area='' (default
     // colonna). Assegna l'area per coordinate (fallback area corrente) e
     // riconcilia eventuali righe mal-taggate, come fa l'avvio del server.
@@ -631,7 +734,9 @@ router.post('/bundle/import', async (req, res) => {
     const payload = head.payload || {};
 
     extractBundleDb(tmpBundle, head, tmpDb);
+    backupBeforeRestore();
     const counts = db.restoreFrom(tmpDb);
+    lifecycle.record('manual_restore', { from: 'upload bundle', by: req.realUser.id, counts });
     const heatmapCells = restoreBundleHeatmap(tmpBundle, head); // v3 only; null otherwise
 
     let areas = null;
@@ -735,8 +840,10 @@ router.post('/backups/:filename/restore', express.json({ limit: '10kb' }), async
     let heatmapCells = null;
     if (parts.includes('db')) {
       extractBundleDb(filePath, head, tmp);
-      counts = db.restoreFrom(tmp);
       heatmapCells = restoreBundleHeatmap(filePath, head); // heatmap rides with the db part
+      backupBeforeRestore(); // last: its rotation may delete `filename` itself
+      counts = db.restoreFrom(tmp);
+      lifecycle.record('manual_restore', { from: filename, by: req.realUser.id, counts });
     }
 
     if (parts.includes('areas') && payload.areas) {
@@ -774,4 +881,6 @@ router.post('/backups/:filename/restore', express.json({ limit: '10kb' }), async
 
 module.exports = router;
 module.exports.startAutoBackup = startAutoBackup;
+module.exports.autoBackup = autoBackup;
+module.exports.listSavedBackups = listSavedBackups;
 module.exports.restoreDbFromLatestBackup = restoreDbFromLatestBackup;

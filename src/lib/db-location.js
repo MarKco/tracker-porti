@@ -14,30 +14,35 @@
 const fs = require('fs');
 const path = require('path');
 
-const SIDE = ['', '-wal', '-shm'];
-
-/** Move oldPath (+ -wal/-shm) → newPath if newPath is absent and oldPath exists.
- *  Always ensures the new directory exists. Returns true if a move happened. */
+/** Move oldPath (+ its -wal) → newPath if newPath is absent and oldPath exists.
+ *  Always ensures the new directory exists. Returns true if a move happened.
+ *
+ *  The WAL goes first and the main file last: the WAL can hold committed data not
+ *  yet folded into the main file, and once newPath exists this never runs again,
+ *  so an interruption in between must leave the main file still to be moved. A
+ *  failure on either THROWS: carrying on would make SQLite create an empty
+ *  database at newPath. */
 function relocateDbFile(oldPath, newPath) {
   fs.mkdirSync(path.dirname(newPath), { recursive: true });
   if (fs.existsSync(newPath) || !fs.existsSync(oldPath)) return false;
-  let moved = false;
-  for (const suf of SIDE) {
-    const from = oldPath + suf;
-    const to = newPath + suf;
-    try {
-      if (fs.existsSync(from)) {
-        fs.renameSync(from, to); // same filesystem (project dir) → atomic, cheap
-        moved = true;
-      }
-    } catch {
-      // Cross-device or locked sidecar: fall back to copy. The main file is what
-      // matters; a stale -wal/-shm is rebuilt by SQLite on open.
-      try { fs.copyFileSync(from, to); fs.unlinkSync(from); moved = true; } catch { /* skip sidecar */ }
-    }
+  for (const suf of ['-wal', '']) {
+    if (fs.existsSync(oldPath + suf)) moveFile(oldPath + suf, newPath + suf);
   }
-  if (moved) console.log(`[DB] Database spostato in ${path.dirname(newPath)}/ (${path.basename(newPath)})`);
-  return moved;
+  fs.rmSync(oldPath + '-shm', { force: true }); // rebuilt by SQLite on open
+  console.log(`[DB] Database spostato in ${path.dirname(newPath)}/ (${path.basename(newPath)})`);
+  return true;
+}
+
+function moveFile(from, to) {
+  try {
+    fs.renameSync(from, to); // same filesystem (project dir) → atomic, cheap
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    // Cross-device: copy aside, then rename, so a partial copy never sits at `to`.
+    fs.copyFileSync(from, `${to}.partial`);
+    fs.renameSync(`${to}.partial`, to);
+    fs.unlinkSync(from);
+  }
 }
 
 module.exports = { relocateDbFile };

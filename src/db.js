@@ -1,6 +1,7 @@
 'use strict';
 
 const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
 const appLog = require('./services/app-log');
@@ -36,6 +37,7 @@ function haversineM(lat1, lon1, lat2, lon2) {
 // The SQLite file lives under data/db/ (was the project root in older versions —
 // relocateDbFile moves a legacy root-level file here on first start of this version).
 const { relocateDbFile } = require('./lib/db-location');
+const lifecycle = require('./lib/lifecycle');
 const DB_PATH = path.join(__dirname, '..', 'data', 'db', 'ais_data.db');
 relocateDbFile(path.join(__dirname, '..', 'ais_data.db'), DB_PATH);
 const db = new DatabaseSync(DB_PATH);
@@ -3602,9 +3604,12 @@ function getAreaCounts(area) {
   };
 }
 
-// Delete collected data. With `area`, only that area's rows; otherwise all.
+// Delete the data collected for one area. There is deliberately no "all areas"
+// mode: a missing argument must fail, not empty the database.
 function deleteAll(area) {
-  if (area) {
+  if (!area) throw new Error('deleteAll: area obbligatoria');
+  lifecycle.record('area_data_deleted', { area, counts: getAreaCounts(area) });
+  db.transaction(() => {
     // Capture the ships about to go BEFORE deleting them. A ship keeps the bbox
     // of its latest position in last_area, so a ship that drifted from area A to
     // area B has last_area=B even though it still owns A-tagged readings — and
@@ -3627,28 +3632,20 @@ function deleteAll(area) {
       // area column on risk_history/ship_scrape_cache, so they're left for the
       // daily pruneOrphans() sweep, which correctly keys off "ship no longer in
       // `ships`" instead (true here, since the ships row was just deleted above).
-      const purge = db.transaction((ids) => {
+      const purge = (ids) => {
         const stmts = [
           db.prepare("DELETE FROM readings WHERE mmsi = ? AND (area = '' OR area NOT IN (SELECT key FROM areas))"),
           db.prepare("DELETE FROM port_events WHERE mmsi = ? AND (area = '' OR area NOT IN (SELECT key FROM areas))"),
           db.prepare('DELETE FROM moorings WHERE mmsi = ? AND area NOT IN (SELECT key FROM areas)'),
         ];
         for (const m of ids) for (const s of stmts) s.run(m);
-      });
+      };
       purge(mmsis);
     }
     // Surviving notifications in other areas may reference the dead area as their
     // origin (from_area on an area_change). De-reference rather than delete them.
     db.prepare('UPDATE notifications SET from_area = NULL WHERE from_area = ?').run(area);
-  } else {
-    db.exec('DELETE FROM readings');
-    db.exec('DELETE FROM ships');
-    db.exec('DELETE FROM port_events');
-    db.exec('DELETE FROM notifications');
-    db.exec('DELETE FROM risk_history');
-    db.exec('DELETE FROM moorings');
-    db.exec('DELETE FROM berths');
-  }
+  })();
   Object.keys(insertCounters).forEach((k) => delete insertCounters[k]);
 }
 
@@ -3659,7 +3656,21 @@ function deleteAll(area) {
 // last_area are removed first so their now-parentless children are caught by the
 // mmsi clauses in the same pass. Returns per-table counts (zero everywhere on a
 // healthy DB). Skips the legacy untagged sentinel (area = '').
+//
+// "Orphan" is defined by the area catalog, so if the CATALOG is what got lost (an
+// old backup without `areas`, a reset bounding-boxes.json) every ship looks like
+// one and this sweep would wipe the whole history. It therefore refuses to delete
+// more than half the fleet and reports `skipped` instead.
+const PRUNE_MAX_SHARE = 0.5;
+const PRUNE_MIN_SHIPS = 100; // below this a large share is still a small cleanup
 function pruneOrphans() {
+  const total = db.prepare('SELECT COUNT(*) AS n FROM ships').get().n;
+  const orphans = db.prepare("SELECT COUNT(*) AS n FROM ships WHERE last_area != '' AND last_area NOT IN (SELECT key FROM areas)").get().n;
+  const areas = db.prepare('SELECT COUNT(*) AS n FROM areas').get().n;
+  if (orphans && (!areas || (orphans > PRUNE_MIN_SHIPS && orphans > total * PRUNE_MAX_SHARE))) {
+    lifecycle.record('orphan_sweep_refused', { orphans, ships: total, areas });
+    return { total: 0, skipped: `${orphans} navi su ${total} risultano orfane (aree a catalogo: ${areas})` };
+  }
   const run = (sql) => db.prepare(sql).run().changes;
   const counts = {};
   const sweep = db.transaction(() => {
@@ -3734,6 +3745,32 @@ function getLogs(limit = 200, offset = 0) {
 
 function clearLogs() {
   db.exec('DELETE FROM api_log');
+}
+
+// ── Database health ──────────────────────────────────────────────────────────
+/** How much the database holds — logged at every boot/backup so a loss is visible. */
+function contentStats() {
+  const n = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
+  return { ships: n('ships'), readings: n('readings'), events: n('port_events'), users: n('users'), areas: n('areas') };
+}
+
+/** Nothing beyond what a boot creates by itself (schema + built-in admin). */
+function isEmptyContent(s) {
+  return !s.ships && !s.readings && !s.events && s.users <= 1;
+}
+
+const openedIno = fs.statSync(DB_PATH).ino;
+/** True when the file at DB_PATH is no longer the one this process has open, i.e.
+ *  something outside the app deleted or replaced it: we keep writing to a file
+ *  that is gone as soon as the process ends. */
+function fileWasReplaced() {
+  try { return fs.statSync(DB_PATH).ino !== openedIno; } catch { return true; }
+}
+
+/** Fold the WAL into the main file and close, for a clean shutdown. */
+function close() {
+  try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* another reader: WAL is replayed on open */ }
+  db.close();
 }
 
 // ── Whole-database backup / restore ──────────────────────────────────────────
@@ -3943,6 +3980,10 @@ function getProximityForShip(mmsi, sinceIso) {
 }
 
 module.exports = {
+  contentStats,
+  isEmptyContent,
+  fileWasReplaced,
+  close,
   insert,
   getProximityCandidates,
   getOpenProximity,

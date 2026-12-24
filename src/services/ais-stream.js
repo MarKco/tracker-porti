@@ -725,4 +725,5 @@ module.exports = {
   getNewShipCount,
   syncActiveStreams,
   resumeActiveStreams,
+  shutdown: teardown, // drops the socket but keeps the persisted active flags
 };

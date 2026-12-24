@@ -22,6 +22,11 @@ router.delete('/readings', (req, res) => {
   if (!area || !db.getUserAreaKeys(req.user.id).includes(area)) {
     return res.status(403).json({ error: 'Area non assegnata' });
   }
+  // The history is shared by everyone monitoring the area: one user must not be
+  // able to erase it for the others.
+  if (db.areaOwnerCount(area) > 1 && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Area condivisa con altri utenti: solo un amministratore può cancellarne i dati' });
+  }
   db.deleteAll(area);
   drainAlertsForUser(req.user.id);
   appLog.warn('DATA', appLog.t('data.area_cleared'), { area });
